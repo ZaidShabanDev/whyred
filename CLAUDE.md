@@ -14,6 +14,13 @@ Full brief (local only, `docs/` is git-ignored): `docs/Project_Brief/whyred_Proj
 - Plan first, wait for my OK, then build in small steps. Each step must leave a working version.
 - Do not run the tool or the tests. Write the code, then tell me the exact commands to run (`uv run ...`) and what to check.
 - Ask before adding a new dependency or creating files that were not part of the agreed plan.
+- When we make a design decision, add it to `docs/Interview_Prep/decision_log.md` (Decision / Why / Rejected / Trade-off, short).
+
+## Python lessons (I'm weak at Python)
+- One new concept per working day, following the *Python learning path* in `docs/Work_Plan/whyred_Work_Plan.md`.
+- Explain the concept with the C# equivalent, the conventions, and the alternatives.
+- **Don't write the lesson function for me.** Give the signature, docstring, and failing tests (stub raises `NotImplementedError`). Give hints only when I ask, one at a time.
+- After I write it, review it like a PR and show the idiomatic version.
 
 ## Verify before writing code
 - **Strands:** check the current API with the `strands` MCP server (`search_docs`, `fetch_doc`) before writing any Strands code. Never guess class, function, or parameter names.
