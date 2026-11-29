@@ -7,6 +7,9 @@ authors = [{ name = "Zaid Shaban" }]
 requires-python = ">=3.11"
 dependencies = []
 
+[project.scripts]
+whyred = "whyred.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/ZaidShabanDev/whyred"
 Issues = "https://github.com/ZaidShabanDev/whyred/issues"
@@ -14,3 +17,11 @@ Issues = "https://github.com/ZaidShabanDev/whyred/issues"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
