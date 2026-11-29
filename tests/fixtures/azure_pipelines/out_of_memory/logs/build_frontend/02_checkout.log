@@ -1,0 +1,17 @@
+2026-11-23T11:10:44.9800000Z ##[section]Starting: Checkout Contoso.Frontend@refs/pull/18/merge to s
+2026-11-23T11:10:44.9810000Z ==============================================================================
+2026-11-23T11:10:44.9810000Z Task         : Get sources
+2026-11-23T11:10:44.9810000Z Description  : Get sources from a repository. Supports Git, TfsVC, and SVN repositories.
+2026-11-23T11:10:44.9810000Z Version      : 1.0.0
+2026-11-23T11:10:44.9810000Z Author       : Microsoft
+2026-11-23T11:10:44.9810000Z Help         : [More Information](https://go.microsoft.com/fwlink/?LinkId=798199)
+2026-11-23T11:10:44.9810000Z ==============================================================================
+2026-11-23T11:10:45.3300000Z Syncing repository: Contoso.Frontend (Git)
+2026-11-23T11:10:45.4100000Z ##[command]git -c http.extraheader="AUTHORIZATION: bearer ***" fetch --force --tags --prune --prune-tags --progress --no-recurse-submodules origin +refs/pull/18/merge:refs/remotes/pull/18/merge
+2026-11-23T11:10:47.0200000Z remote: Azure Repos
+2026-11-23T11:10:47.0400000Z remote: Found 23 objects to send. (14 ms)
+2026-11-23T11:10:47.1300000Z From http://tfs.contoso.local:8080/tfs/DefaultCollection/Contoso/_git/Contoso.Frontend
+2026-11-23T11:10:47.1400000Z  * [new ref]         refs/pull/18/merge -> pull/18/merge
+2026-11-23T11:10:47.1700000Z ##[command]git checkout --progress --force refs/remotes/pull/18/merge
+2026-11-23T11:10:47.9500000Z HEAD is now at 5c7e9a1 Merge pull request 18 from feature/reports-dashboard into develop
+2026-11-23T11:10:47.9700000Z ##[section]Finishing: Checkout Contoso.Frontend@refs/pull/18/merge to s

@@ -1,0 +1,68 @@
+2026-11-20T08:14:07.0500000Z ##[section]Starting: NuGet restore
+2026-11-20T08:14:07.0510000Z ==============================================================================
+2026-11-20T08:14:07.0510000Z Task         : NuGet
+2026-11-20T08:14:07.0510000Z Description  : Restore, pack, or push NuGet packages, or run a NuGet command. Supports NuGet.org and authenticated feeds like Azure Artifacts and MyGet. Uses NuGet.exe and works with .NET Framework apps. For .NET Core and .NET Standard apps, use the .NET Core task.
+2026-11-20T08:14:07.0510000Z Version      : 2.238.1
+2026-11-20T08:14:07.0510000Z Author       : Microsoft Corporation
+2026-11-20T08:14:07.0510000Z Help         : https://docs.microsoft.com/azure/devops/pipelines/tasks/package/nuget
+2026-11-20T08:14:07.0510000Z ==============================================================================
+2026-11-20T08:14:07.6300000Z SYSTEMVSSCONNECTION exists true
+2026-11-20T08:14:07.9100000Z Using provided nuget.config: C:\agent\_work\1\s\nuget.config
+2026-11-20T08:14:08.2200000Z Detected NuGet version 6.10.1.5 / 6.10.1+e5c3c1b8
+2026-11-20T08:14:08.2300000Z SYSTEMVSSCONNECTION exists true
+2026-11-20T08:14:08.2900000Z Saving NuGet.config to a temporary config file.
+2026-11-20T08:14:08.3100000Z [command]C:\agent\_work\_tool\NuGet\6.10.1\x64\nuget.exe sources Add -NonInteractive -Name NuGetOrg -Source https://api.nuget.org/v3/index.json -ConfigFile C:\agent\_work\1\Nuget\tempNuGet_4417.config
+2026-11-20T08:14:08.9000000Z Package source with Name: NuGetOrg added successfully.
+2026-11-20T08:14:08.9200000Z [command]C:\agent\_work\_tool\NuGet\6.10.1\x64\nuget.exe restore C:\agent\_work\1\s\Contoso.sln -Verbosity Detailed -NonInteractive -ConfigFile C:\agent\_work\1\Nuget\tempNuGet_4417.config
+2026-11-20T08:14:09.4100000Z NuGet Version: 6.10.1.5
+2026-11-20T08:14:09.5800000Z MSBuild auto-detection: using msbuild version '17.10.4.21802' from 'C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\bin'. Use option -MSBuildVersion to force nuget to use a specific version of MSBuild.
+2026-11-20T08:14:09.5900000Z MSBuild P2P timeout [ms]: 120000
+2026-11-20T08:14:12.7700000Z Restoring packages for C:\agent\_work\1\s\Contoso.Core\Contoso.Core.csproj...
+2026-11-20T08:14:12.7800000Z Restoring packages for C:\agent\_work\1\s\Contoso.Web\Contoso.Web.csproj...
+2026-11-20T08:14:13.0400000Z Restoring NuGet package Antlr.3.5.0.2.
+2026-11-20T08:14:13.0400000Z Restoring NuGet package EntityFramework.6.5.1.
+2026-11-20T08:14:13.0400000Z Restoring NuGet package Microsoft.AspNet.Mvc.5.3.0.
+2026-11-20T08:14:13.0400000Z Restoring NuGet package Microsoft.AspNet.Razor.3.3.0.
+2026-11-20T08:14:13.0400000Z Restoring NuGet package Microsoft.Web.Infrastructure.2.0.0.
+2026-11-20T08:14:13.0400000Z Restoring NuGet package Newtonsoft.Json.13.0.9.
+2026-11-20T08:14:13.0400000Z Restoring NuGet package WebGrease.1.6.0.
+2026-11-20T08:14:13.2100000Z   GET https://api.nuget.org/v3-flatcontainer/newtonsoft.json/13.0.9/newtonsoft.json.13.0.9.nupkg
+2026-11-20T08:14:13.2200000Z   GET http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/flat2/newtonsoft.json/13.0.9/newtonsoft.json.13.0.9.nupkg
+2026-11-20T08:14:13.4300000Z   NotFound https://api.nuget.org/v3-flatcontainer/newtonsoft.json/13.0.9/newtonsoft.json.13.0.9.nupkg 212ms
+2026-11-20T08:14:13.5100000Z   NotFound http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/flat2/newtonsoft.json/13.0.9/newtonsoft.json.13.0.9.nupkg 291ms
+2026-11-20T08:14:13.9800000Z Adding package 'Antlr.3.5.0.2' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:14.0100000Z Added package 'Antlr.3.5.0.2' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:14.3300000Z Adding package 'EntityFramework.6.5.1' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:14.6100000Z Added package 'EntityFramework.6.5.1' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:14.7000000Z Adding package 'Microsoft.AspNet.Mvc.5.3.0' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:14.8200000Z Added package 'Microsoft.AspNet.Mvc.5.3.0' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:14.9000000Z Adding package 'Microsoft.AspNet.Razor.3.3.0' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:14.9800000Z Added package 'Microsoft.AspNet.Razor.3.3.0' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:15.0400000Z Adding package 'Microsoft.Web.Infrastructure.2.0.0' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:15.0900000Z Added package 'Microsoft.Web.Infrastructure.2.0.0' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:15.1500000Z Adding package 'WebGrease.1.6.0' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:15.2100000Z Added package 'WebGrease.1.6.0' to folder 'C:\agent\_work\1\s\packages'
+2026-11-20T08:14:15.2600000Z WARNING: Unable to find version '13.0.9' of package 'Newtonsoft.Json'.
+2026-11-20T08:14:15.2600000Z   C:\agent\_work\1\Nuget\tempNuGet_4417.config: Package 'Newtonsoft.Json.13.0.9' is not found on source 'http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/index.json'.
+2026-11-20T08:14:15.2600000Z   https://api.nuget.org/v3/index.json: Package 'Newtonsoft.Json.13.0.9' is not found on source 'https://api.nuget.org/v3/index.json'.
+2026-11-20T08:14:15.2700000Z
+2026-11-20T08:14:15.2700000Z Errors in packages.config projects
+2026-11-20T08:14:15.2700000Z     Unable to find version '13.0.9' of package 'Newtonsoft.Json'.
+2026-11-20T08:14:15.2700000Z       http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/index.json: Package 'Newtonsoft.Json.13.0.9' is not found on source 'http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/index.json'.
+2026-11-20T08:14:15.2700000Z       https://api.nuget.org/v3/index.json: Package 'Newtonsoft.Json.13.0.9' is not found on source 'https://api.nuget.org/v3/index.json'.
+2026-11-20T08:14:15.2800000Z
+2026-11-20T08:14:15.2800000Z NuGet Config files used:
+2026-11-20T08:14:15.2800000Z     C:\agent\_work\1\Nuget\tempNuGet_4417.config
+2026-11-20T08:14:15.2800000Z
+2026-11-20T08:14:15.2800000Z Feeds used:
+2026-11-20T08:14:15.2800000Z     http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/index.json
+2026-11-20T08:14:15.2800000Z     https://api.nuget.org/v3/index.json
+2026-11-20T08:14:15.2900000Z
+2026-11-20T08:14:15.2900000Z Installed:
+2026-11-20T08:14:15.2900000Z     6 package(s) to packages.config projects
+2026-11-20T08:14:15.3400000Z ##[error]The nuget command failed with exit code(1) and error(Errors in packages.config projects
+2026-11-20T08:14:15.3400000Z     Unable to find version '13.0.9' of package 'Newtonsoft.Json'.
+2026-11-20T08:14:15.3400000Z       http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/index.json: Package 'Newtonsoft.Json.13.0.9' is not found on source 'http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/index.json'.
+2026-11-20T08:14:15.3400000Z       https://api.nuget.org/v3/index.json: Package 'Newtonsoft.Json.13.0.9' is not found on source 'https://api.nuget.org/v3/index.json'.)
+2026-11-20T08:14:15.3500000Z ##[error]Packages failed to restore
+2026-11-20T08:14:15.3700000Z ##[section]Finishing: NuGet restore

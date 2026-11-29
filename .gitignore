@@ -11,8 +11,8 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .eggs/
-build/
-dist/
+/build/
+/dist/
 *.egg
 
 # Virtual environments (uv)

@@ -1,0 +1,41 @@
+{
+  "description": "Angular production build crashes: Node runs out of heap memory. The fatal line is followed by a native stack trace.",
+  "build": {
+    "pipeline": "Contoso.Frontend-CI",
+    "build_number": "20261123.5",
+    "reason": "pullRequest",
+    "source_branch": "refs/pull/18/merge",
+    "target_branch": "refs/heads/develop",
+    "pull_request_id": 18,
+    "commit": "5c7e9a1b3d5f7a9c1e3b5d7f9a2c4e6b8d0f2a4c"
+  },
+  "jobs": [
+    {
+      "name": "Build_Frontend",
+      "result": "failed",
+      "issues": [],
+      "tasks": [
+        {"name": "Initialize job", "result": "succeeded", "log": "logs/build_frontend/01_initialize_job.log", "issues": []},
+        {"name": "Checkout Contoso.Frontend@refs/pull/18/merge to s", "result": "succeeded", "log": "logs/build_frontend/02_checkout.log", "issues": []},
+        {
+          "name": "Build Angular app",
+          "result": "failed",
+          "log": "logs/build_frontend/03_build_angular_app.log",
+          "issues": [
+            {"type": "error", "message": "Cmd.exe exited with code '134'."}
+          ]
+        },
+        {"name": "Publish artifact", "result": "skipped", "log": null, "issues": []}
+      ]
+    }
+  ],
+  "expected": {
+    "job": "Build_Frontend",
+    "task": "Build Angular app",
+    "category": "out_of_memory",
+    "root_cause_line": "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory",
+    "summary": "Node ran out of heap memory (about 4 GB) during 'ng build'; the build crashed with exit code 134.",
+    "fix": "Raise the Node heap limit, e.g. set NODE_OPTIONS=--max-old-space-size=8192 for the build step, and check that the agent has enough free RAM."
+  },
+  "planted_secrets": []
+}

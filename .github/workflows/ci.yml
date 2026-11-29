@@ -11,12 +11,16 @@ permissions:
 
 jobs:
   test:
-    name: Tests (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.11", "3.15"]
+        include:
+          - os: windows-latest # matches the company's Windows agents (Python 3.13)
+            python-version: "3.13"
     steps:
       - uses: actions/checkout@v7
 

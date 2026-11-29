@@ -1,0 +1,23 @@
+2026-11-20T09:02:12.3300000Z ##[section]Starting: Checkout Contoso.Web@refs/pull/43/merge to s
+2026-11-20T09:02:12.3310000Z ==============================================================================
+2026-11-20T09:02:12.3310000Z Task         : Get sources
+2026-11-20T09:02:12.3310000Z Description  : Get sources from a repository. Supports Git, TfsVC, and SVN repositories.
+2026-11-20T09:02:12.3310000Z Version      : 1.0.0
+2026-11-20T09:02:12.3310000Z Author       : Microsoft
+2026-11-20T09:02:12.3310000Z Help         : [More Information](https://go.microsoft.com/fwlink/?LinkId=798199)
+2026-11-20T09:02:12.3310000Z ==============================================================================
+2026-11-20T09:02:12.6900000Z Syncing repository: Contoso.Web (Git)
+2026-11-20T09:02:12.7600000Z ##[command]git version
+2026-11-20T09:02:12.8100000Z git version 2.45.2.windows.1
+2026-11-20T09:02:12.8400000Z ##[command]git clean -ffdx
+2026-11-20T09:02:12.9500000Z ##[command]git reset --hard HEAD
+2026-11-20T09:02:13.0600000Z HEAD is now at 9d1e7b4 Merge pull request 42 from feature/upgrade-json into develop
+2026-11-20T09:02:13.1200000Z ##[command]git -c http.extraheader="AUTHORIZATION: bearer ***" fetch --force --tags --prune --prune-tags --progress --no-recurse-submodules origin +refs/pull/43/merge:refs/remotes/pull/43/merge
+2026-11-20T09:02:13.8800000Z remote: Azure Repos
+2026-11-20T09:02:13.9000000Z remote: Found 9 objects to send. (8 ms)
+2026-11-20T09:02:13.9700000Z From http://tfs.contoso.local:8080/tfs/DefaultCollection/Contoso/_git/Contoso.Web
+2026-11-20T09:02:13.9800000Z  * [new ref]         refs/pull/43/merge -> pull/43/merge
+2026-11-20T09:02:14.0100000Z ##[command]git checkout --progress --force refs/remotes/pull/43/merge
+2026-11-20T09:02:14.3900000Z Note: switching to 'refs/remotes/pull/43/merge'.
+2026-11-20T09:02:14.4000000Z HEAD is now at 4a7e2c9 Merge pull request 43 from feature/rename-exporter into develop
+2026-11-20T09:02:14.4200000Z ##[section]Finishing: Checkout Contoso.Web@refs/pull/43/merge to s

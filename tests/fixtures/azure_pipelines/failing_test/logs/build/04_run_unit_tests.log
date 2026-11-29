@@ -1,0 +1,78 @@
+2026-11-20T10:31:55.2700000Z ##[section]Starting: Run unit tests
+2026-11-20T10:31:55.2710000Z ==============================================================================
+2026-11-20T10:31:55.2710000Z Task         : Visual Studio Test
+2026-11-20T10:31:55.2710000Z Description  : Run unit and functional tests (Selenium, Appium, Coded UI test, etc.) using the Visual Studio Test (VsTest) runner. Test frameworks that have a Visual Studio test adapter such as MsTest, xUnit, NUnit, Chutzpah (for JavaScript tests using QUnit, Mocha and Jasmine), etc. can be run. Tests can be distributed on multiple agents using this task (version 2).
+2026-11-20T10:31:55.2710000Z Version      : 2.237.1
+2026-11-20T10:31:55.2710000Z Author       : Microsoft Corporation
+2026-11-20T10:31:55.2710000Z Help         : https://docs.microsoft.com/azure/devops/pipelines/tasks/test/vstest
+2026-11-20T10:31:55.2710000Z ==============================================================================
+2026-11-20T10:31:55.8100000Z SystemVssConnection exists true
+2026-11-20T10:31:55.9300000Z Running tests using vstest.console.exe runner.
+2026-11-20T10:31:55.9300000Z ======================================================
+2026-11-20T10:31:55.9300000Z Test selector : Test assemblies
+2026-11-20T10:31:55.9300000Z Test filter criteria : null
+2026-11-20T10:31:55.9300000Z Search folder : C:\agent\_work\1\s
+2026-11-20T10:31:55.9300000Z Action when minimum tests threshold not met : donothing
+2026-11-20T10:31:55.9300000Z Minimum tests expected to be run: 0
+2026-11-20T10:31:55.9300000Z VisualStudio version selected for test execution : latest
+2026-11-20T10:31:55.9300000Z Run in parallel : false
+2026-11-20T10:31:55.9300000Z Run in isolation : false
+2026-11-20T10:31:55.9300000Z Code coverage enabled : false
+2026-11-20T10:31:55.9300000Z Diagnostics enabled : false
+2026-11-20T10:31:55.9300000Z Rerun failed tests: false
+2026-11-20T10:31:55.9300000Z ======================================================
+2026-11-20T10:31:56.4400000Z [command]"C:\Program Files\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\Extensions\TestPlatform\vstest.console.exe" "@C:\agent\_work\_temp\0f3e8b21-6c4d-4a9e-b7f2-1d5c9e3a7b40.rsp"
+2026-11-20T10:31:56.6000000Z Microsoft (R) Test Execution Command Line Tool Version 17.10.0 (x64)
+2026-11-20T10:31:56.6000000Z Copyright (c) Microsoft Corporation.  All rights reserved.
+2026-11-20T10:31:56.6000000Z
+2026-11-20T10:31:56.7100000Z Starting test execution, please wait...
+2026-11-20T10:31:57.0200000Z A total of 1 test files matched the specified pattern.
+2026-11-20T10:31:58.3300000Z   Passed Order_Create_SetsCreatedAt [3 ms]
+2026-11-20T10:31:58.3400000Z   Passed Order_Create_DefaultStatusIsNew [< 1 ms]
+2026-11-20T10:31:58.3400000Z   Passed Order_Cancel_SetsStatusCancelled [1 ms]
+2026-11-20T10:31:58.3500000Z   Passed Order_Cancel_ThrowsWhenAlreadyShipped [2 ms]
+2026-11-20T10:31:58.3600000Z   Passed OrderLine_Subtotal_MultipliesQuantityByPrice [< 1 ms]
+2026-11-20T10:31:58.3600000Z   Passed OrderLine_Subtotal_IsZeroForZeroQuantity [< 1 ms]
+2026-11-20T10:31:58.3600000Z   Passed OrderLine_Price_CannotBeNegative [< 1 ms]
+2026-11-20T10:31:58.3700000Z   Passed Total_IsZero_ForEmptyOrder [1 ms]
+2026-11-20T10:31:58.4100000Z   Failed Total_IncludesVat_ForJordan [41 ms]
+2026-11-20T10:31:58.4100000Z   Error Message:
+2026-11-20T10:31:58.4100000Z    Assert.AreEqual failed. Expected:<116.00>. Actual:<100.00>. VAT (16%) must be added to the subtotal.
+2026-11-20T10:31:58.4100000Z   Stack Trace:
+2026-11-20T10:31:58.4100000Z      at Contoso.Core.Tests.Orders.OrderTotalsTests.Total_IncludesVat_ForJordan() in C:\agent\_work\1\s\Contoso.Core.Tests\Orders\OrderTotalsTests.cs:line 58
+2026-11-20T10:31:58.4100000Z
+2026-11-20T10:31:58.4300000Z   Passed Total_RoundsToTwoDecimals [1 ms]
+2026-11-20T10:31:58.4400000Z   Passed Total_AppliesDiscountBeforeVat [2 ms]
+2026-11-20T10:31:58.4400000Z   Passed Discount_CannotExceedSubtotal [< 1 ms]
+2026-11-20T10:31:58.4500000Z   Passed Discount_PercentageIsCappedAt50 [< 1 ms]
+2026-11-20T10:31:58.4600000Z   Passed OrderExportService_ExportSince_WritesHeaderRow [6 ms]
+2026-11-20T10:31:58.4800000Z   Passed OrderExportService_ExportSince_SkipsOlderOrders [4 ms]
+2026-11-20T10:31:58.5000000Z   Passed OrderExportService_ExportSince_UsesIsoDates [3 ms]
+2026-11-20T10:31:58.6200000Z   Passed OrdersApiClient_Create_SendsBearerToken [88 ms]
+2026-11-20T10:31:58.6200000Z   Standard Output Messages:
+2026-11-20T10:31:58.6200000Z  [OrdersApiClient] POST http://orders-api.test.contoso.local/api/orders
+2026-11-20T10:31:58.6200000Z  [OrdersApiClient] Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJuYW1lIjoiRmFrZSBVc2VyIn0.ZmFrZS1zaWduYXR1cmUtZm9yLXRlc3RzLW9ubHk
+2026-11-20T10:31:58.6200000Z  [OrdersApiClient] 201 Created in 74 ms
+2026-11-20T10:31:58.6200000Z
+2026-11-20T10:31:58.6400000Z   Passed OrdersApiClient_Create_RetriesOn503 [12 ms]
+2026-11-20T10:31:58.6500000Z   Passed OrdersApiClient_Create_ThrowsOn400 [3 ms]
+2026-11-20T10:31:58.6600000Z   Passed CustomerName_IsTrimmed [< 1 ms]
+2026-11-20T10:31:58.6600000Z   Passed CustomerName_CannotBeEmpty [< 1 ms]
+2026-11-20T10:31:58.6700000Z   Passed Currency_DefaultsToJod [< 1 ms]
+2026-11-20T10:31:58.6800000Z   Passed Currency_FormatsWithThreeDecimals [1 ms]
+2026-11-20T10:31:58.6900000Z   Passed OrderStatus_Legacy_MapsToArchived [< 1 ms]
+2026-11-20T10:31:58.7800000Z Results File: C:\agent\_work\_temp\TestResults\NETWORK SERVICE_BUILD-AGENT-01_2026-11-20_10_31_58.trx
+2026-11-20T10:31:58.7900000Z
+2026-11-20T10:31:58.7900000Z Failed!  - Failed:     1, Passed:    23, Skipped:     0, Total:    24, Duration: 451 ms - Contoso.Core.Tests.dll (net48)
+2026-11-20T10:31:58.8000000Z Total tests: 24
+2026-11-20T10:31:58.8000000Z      Passed: 23
+2026-11-20T10:31:58.8000000Z      Failed: 1
+2026-11-20T10:31:58.8000000Z  Total time: 2.0943 Seconds
+2026-11-20T10:31:59.1100000Z ##[warning]Vstest failed with error. Check logs for failures. There might be failed tests.
+2026-11-20T10:31:59.1200000Z ##[error]Error: The process 'C:\Program Files\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\Extensions\TestPlatform\vstest.console.exe' failed with exit code 1
+2026-11-20T10:31:59.5300000Z Publishing test results to test run '1184'
+2026-11-20T10:31:59.5400000Z TestResults To Publish 24, Test run id:1184
+2026-11-20T10:31:59.8800000Z Test results publishing 24, remaining: 0. Test run id: 1184
+2026-11-20T10:32:00.0100000Z Published Test Run : http://tfs.contoso.local:8080/tfs/DefaultCollection/Contoso/_TestManagement/Runs?runId=1184&_a=resultSummary
+2026-11-20T10:32:00.0300000Z ##[error]VsTest task failed.
+2026-11-20T10:32:00.0500000Z ##[section]Finishing: Run unit tests

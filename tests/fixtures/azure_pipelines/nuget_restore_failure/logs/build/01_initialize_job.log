@@ -1,0 +1,17 @@
+2026-11-20T08:14:02.1180000Z ##[section]Starting: Initialize job
+2026-11-20T08:14:02.1190000Z Agent name: 'BUILD-AGENT-01'
+2026-11-20T08:14:02.1190000Z Agent machine name: 'BUILD-AGENT-01'
+2026-11-20T08:14:02.1190000Z Current agent version: '3.236.1'
+2026-11-20T08:14:02.1310000Z Agent running as: 'NT AUTHORITY\NETWORK SERVICE'
+2026-11-20T08:14:02.1320000Z Prepare build directory.
+2026-11-20T08:14:02.1500000Z Set build variables.
+2026-11-20T08:14:02.1520000Z Download all required tasks.
+2026-11-20T08:14:02.1600000Z Downloading task: NuGetToolInstaller (1.238.1)
+2026-11-20T08:14:02.3400000Z Downloading task: NuGetCommand (2.238.1)
+2026-11-20T08:14:02.5100000Z Downloading task: PowerShell (2.237.5)
+2026-11-20T08:14:02.6200000Z Downloading task: VSBuild (1.238.1)
+2026-11-20T08:14:02.8900000Z Downloading task: VSTest (2.237.1)
+2026-11-20T08:14:03.0000000Z Checking job knob settings.
+2026-11-20T08:14:03.0010000Z Finished checking job knob settings.
+2026-11-20T08:14:03.0100000Z Start tracking orphan processes.
+2026-11-20T08:14:03.0200000Z ##[section]Finishing: Initialize job
