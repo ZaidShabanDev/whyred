@@ -1,0 +1,50 @@
+2026-11-23T11:10:48.0100000Z ##[section]Starting: Build Angular app
+2026-11-23T11:10:48.0110000Z ==============================================================================
+2026-11-23T11:10:48.0110000Z Task         : Command line
+2026-11-23T11:10:48.0110000Z Description  : Run a command line script using Bash on Linux and macOS and cmd.exe on Windows
+2026-11-23T11:10:48.0110000Z Version      : 2.237.1
+2026-11-23T11:10:48.0110000Z Author       : Microsoft Corporation
+2026-11-23T11:10:48.0110000Z Help         : https://docs.microsoft.com/azure/devops/pipelines/tasks/utility/command-line
+2026-11-23T11:10:48.0110000Z ==============================================================================
+2026-11-23T11:10:48.2300000Z Generating script.
+2026-11-23T11:10:48.2400000Z Script contents:
+2026-11-23T11:10:48.2400000Z npm ci && npm run build -- --configuration production
+2026-11-23T11:10:48.2500000Z ========================== Starting Command Output ===========================
+2026-11-23T11:10:48.2700000Z "C:\Windows\system32\cmd.exe" /D /E:ON /V:OFF /S /C "CALL "C:\agent\_work\_temp\3a5c7e9b-1d3f-4a5c-8e7b-9d1f3a5c7e0b.cmd""
+2026-11-23T11:10:59.4100000Z npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+2026-11-23T11:10:59.6300000Z npm warn deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported
+2026-11-23T11:11:58.2200000Z
+2026-11-23T11:11:58.2200000Z added 1162 packages, and audited 1163 packages in 1m
+2026-11-23T11:11:58.2300000Z
+2026-11-23T11:11:58.2300000Z 6 vulnerabilities (2 moderate, 4 high)
+2026-11-23T11:11:58.9900000Z
+2026-11-23T11:11:58.9900000Z > contoso-frontend@4.3.0 build
+2026-11-23T11:11:58.9900000Z > ng build --configuration production
+2026-11-23T11:11:58.9900000Z
+2026-11-23T11:12:02.3400000Z - Building...
+2026-11-23T11:15:35.7700000Z
+2026-11-23T11:15:35.7700000Z <--- Last few GCs --->
+2026-11-23T11:15:35.7700000Z
+2026-11-23T11:15:35.7700000Z [7420:000002A1F3C0B5A0]   212514 ms: Scavenge (reduce) 4039.8 (4134.1) -> 4039.2 (4134.6) MB, 6.21 / 0.00 ms  (average mu = 0.143, current mu = 0.021) allocation failure;
+2026-11-23T11:15:35.7700000Z [7420:000002A1F3C0B5A0]   215022 ms: Mark-Compact (reduce) 4041.3 (4135.6) -> 4038.7 (4136.1) MB, 2471.82 / 0.00 ms  (average mu = 0.118, current mu = 0.016) allocation failure; scavenge might not succeed
+2026-11-23T11:15:35.7700000Z
+2026-11-23T11:15:35.7700000Z
+2026-11-23T11:15:35.7700000Z <--- JS stacktrace --->
+2026-11-23T11:15:35.7700000Z
+2026-11-23T11:15:35.7800000Z FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory
+2026-11-23T11:15:35.7800000Z ----- Native stack trace -----
+2026-11-23T11:15:35.7800000Z
+2026-11-23T11:15:35.8100000Z  1: 00007FF7A1B3D96F node::SetCppgcReference+17151
+2026-11-23T11:15:35.8100000Z  2: 00007FF7A1AA6A98 v8::base::CPU::num_virtual_address_bits+92440
+2026-11-23T11:15:35.8100000Z  3: 00007FF7A1AA8611 v8::base::CPU::num_virtual_address_bits+99473
+2026-11-23T11:15:35.8100000Z  4: 00007FF7A2569C61 v8::Isolate::ReportExternalAllocationLimitReached+65
+2026-11-23T11:15:35.8100000Z  5: 00007FF7A2556828 v8::Function::Experimental_IsNopFunction+2392
+2026-11-23T11:15:35.8100000Z  6: 00007FF7A23A7DB0 v8::Platform::SystemClockTimeMillis+659568
+2026-11-23T11:15:35.8100000Z  7: 00007FF7A23A4E1C v8::Platform::SystemClockTimeMillis+647388
+2026-11-23T11:15:35.8100000Z  8: 00007FF7A23BA13A v8::Platform::SystemClockTimeMillis+734202
+2026-11-23T11:15:35.8100000Z  9: 00007FF7A23BA9B8 v8::Platform::SystemClockTimeMillis+736376
+2026-11-23T11:15:35.8100000Z 10: 00007FF7A23C9E5F v8::Platform::SystemClockTimeMillis+799007
+2026-11-23T11:15:35.8100000Z 11: 00007FF7A2089FA5 v8::CodeEvent::GetFunctionName+116773
+2026-11-23T11:15:35.8100000Z 12: 00007FF7A1E1B1C1 v8::Context::SetPromiseHooks+102913
+2026-11-23T11:15:36.4400000Z ##[error]Cmd.exe exited with code '134'.
+2026-11-23T11:15:36.4600000Z ##[section]Finishing: Build Angular app

@@ -1,0 +1,25 @@
+2026-11-20T08:14:03.0500000Z ##[section]Starting: Checkout Contoso.Web@refs/pull/42/merge to s
+2026-11-20T08:14:03.0510000Z ==============================================================================
+2026-11-20T08:14:03.0510000Z Task         : Get sources
+2026-11-20T08:14:03.0510000Z Description  : Get sources from a repository. Supports Git, TfsVC, and SVN repositories.
+2026-11-20T08:14:03.0510000Z Version      : 1.0.0
+2026-11-20T08:14:03.0510000Z Author       : Microsoft
+2026-11-20T08:14:03.0510000Z Help         : [More Information](https://go.microsoft.com/fwlink/?LinkId=798199)
+2026-11-20T08:14:03.0510000Z ==============================================================================
+2026-11-20T08:14:03.4100000Z Syncing repository: Contoso.Web (Git)
+2026-11-20T08:14:03.4800000Z ##[command]git version
+2026-11-20T08:14:03.5300000Z git version 2.45.2.windows.1
+2026-11-20T08:14:03.5600000Z ##[command]git config --get remote.origin.url
+2026-11-20T08:14:03.6000000Z ##[command]git clean -ffdx
+2026-11-20T08:14:03.7100000Z ##[command]git reset --hard HEAD
+2026-11-20T08:14:03.8200000Z HEAD is now at 3f9c2a1 Merge pull request 41: Add order filters
+2026-11-20T08:14:03.8400000Z ##[command]git config gc.auto 0
+2026-11-20T08:14:03.8800000Z ##[command]git -c http.extraheader="AUTHORIZATION: bearer ***" fetch --force --tags --prune --prune-tags --progress --no-recurse-submodules origin +refs/pull/42/merge:refs/remotes/pull/42/merge
+2026-11-20T08:14:04.6100000Z remote: Azure Repos
+2026-11-20T08:14:04.6300000Z remote: Found 14 objects to send. (12 ms)
+2026-11-20T08:14:04.7100000Z From http://tfs.contoso.local:8080/tfs/DefaultCollection/Contoso/_git/Contoso.Web
+2026-11-20T08:14:04.7200000Z  * [new ref]         refs/pull/42/merge -> pull/42/merge
+2026-11-20T08:14:04.7500000Z ##[command]git checkout --progress --force refs/remotes/pull/42/merge
+2026-11-20T08:14:05.1300000Z Note: switching to 'refs/remotes/pull/42/merge'.
+2026-11-20T08:14:05.1400000Z HEAD is now at 9d1e7b4 Merge pull request 42 from feature/upgrade-json into develop
+2026-11-20T08:14:05.1600000Z ##[section]Finishing: Checkout Contoso.Web@refs/pull/42/merge to s

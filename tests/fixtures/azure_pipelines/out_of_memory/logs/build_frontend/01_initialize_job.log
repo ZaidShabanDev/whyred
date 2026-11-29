@@ -1,0 +1,14 @@
+2026-11-23T11:10:44.6200000Z ##[section]Starting: Initialize job
+2026-11-23T11:10:44.6210000Z Agent name: 'BUILD-AGENT-02'
+2026-11-23T11:10:44.6210000Z Agent machine name: 'BUILD-AGENT-02'
+2026-11-23T11:10:44.6210000Z Current agent version: '3.236.1'
+2026-11-23T11:10:44.6330000Z Agent running as: 'NT AUTHORITY\NETWORK SERVICE'
+2026-11-23T11:10:44.6340000Z Prepare build directory.
+2026-11-23T11:10:44.6490000Z Set build variables.
+2026-11-23T11:10:44.6510000Z Download all required tasks.
+2026-11-23T11:10:44.6600000Z Downloading task: CmdLine (2.237.1)
+2026-11-23T11:10:44.8200000Z Downloading task: PublishBuildArtifacts (1.238.1)
+2026-11-23T11:10:44.9300000Z Checking job knob settings.
+2026-11-23T11:10:44.9310000Z Finished checking job knob settings.
+2026-11-23T11:10:44.9400000Z Start tracking orphan processes.
+2026-11-23T11:10:44.9500000Z ##[section]Finishing: Initialize job

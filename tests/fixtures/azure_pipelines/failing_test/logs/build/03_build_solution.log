@@ -1,0 +1,20 @@
+2026-11-20T10:31:42.4400000Z ##[section]Starting: Build solution
+2026-11-20T10:31:42.4410000Z ==============================================================================
+2026-11-20T10:31:42.4410000Z Task         : Visual Studio build
+2026-11-20T10:31:42.4410000Z Description  : Build with MSBuild and set the Visual Studio version property
+2026-11-20T10:31:42.4410000Z Version      : 1.238.1
+2026-11-20T10:31:42.4410000Z Author       : Microsoft Corporation
+2026-11-20T10:31:42.4410000Z Help         : https://docs.microsoft.com/azure/devops/pipelines/tasks/build/visual-studio-build
+2026-11-20T10:31:42.4410000Z ==============================================================================
+2026-11-20T10:31:43.8000000Z [command]"C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\amd64\msbuild.exe" "C:\agent\_work\1\s\Contoso.sln" /nologo /nr:false /p:platform="Any CPU" /p:configuration="Release" /p:VisualStudioVersion="17.0"
+2026-11-20T10:31:44.2200000Z Build started 11/20/2026 10:31:44 AM.
+2026-11-20T10:31:49.6100000Z   Contoso.Core -> C:\agent\_work\1\s\Contoso.Core\bin\Release\Contoso.Core.dll
+2026-11-20T10:31:52.9300000Z   Contoso.Web -> C:\agent\_work\1\s\Contoso.Web\bin\Contoso.Web.dll
+2026-11-20T10:31:55.0400000Z   Contoso.Core.Tests -> C:\agent\_work\1\s\Contoso.Core.Tests\bin\Release\Contoso.Core.Tests.dll
+2026-11-20T10:31:55.0900000Z
+2026-11-20T10:31:55.0900000Z Build succeeded.
+2026-11-20T10:31:55.0900000Z     0 Warning(s)
+2026-11-20T10:31:55.0900000Z     0 Error(s)
+2026-11-20T10:31:55.0900000Z
+2026-11-20T10:31:55.1000000Z Time Elapsed 00:00:10.88
+2026-11-20T10:31:55.2300000Z ##[section]Finishing: Build solution

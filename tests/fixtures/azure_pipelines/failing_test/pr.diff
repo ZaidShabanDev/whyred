@@ -1,0 +1,16 @@
+diff --git a/Contoso.Core/Orders/OrderTotals.cs b/Contoso.Core/Orders/OrderTotals.cs
+index 6d2e9a1..f03b7c8 100644
+--- a/Contoso.Core/Orders/OrderTotals.cs
++++ b/Contoso.Core/Orders/OrderTotals.cs
+@@ -14,9 +14,9 @@ namespace Contoso.Core.Orders
+         public static decimal Calculate(Order order)
+         {
+             var subtotal = order.Lines.Sum(line => line.Subtotal);
+             var discounted = subtotal - Discount.For(order, subtotal);
+-            var total = discounted + discounted * VatRate;
+-            return Math.Round(total, 2);
++            // VAT is now calculated by the invoicing service
++            return Math.Round(discounted, 2);
+         }
+     }
+ }

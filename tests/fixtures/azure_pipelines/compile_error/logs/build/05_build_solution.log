@@ -1,0 +1,71 @@
+2026-11-20T09:02:20.5700000Z ##[section]Starting: Build solution
+2026-11-20T09:02:20.5710000Z ==============================================================================
+2026-11-20T09:02:20.5710000Z Task         : Visual Studio build
+2026-11-20T09:02:20.5710000Z Description  : Build with MSBuild and set the Visual Studio version property
+2026-11-20T09:02:20.5710000Z Version      : 1.238.1
+2026-11-20T09:02:20.5710000Z Author       : Microsoft Corporation
+2026-11-20T09:02:20.5710000Z Help         : https://docs.microsoft.com/azure/devops/pipelines/tasks/build/visual-studio-build
+2026-11-20T09:02:20.5710000Z ==============================================================================
+2026-11-20T09:02:21.9800000Z [command]"C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\amd64\msbuild.exe" "C:\agent\_work\1\s\Contoso.sln" /nologo /nr:false /dl:CentralLogger,"C:\agent\_work\_tasks\VSBuild_71a9a2d3-a98a-4caa-96ab-affca411ecda\1.238.1\node_modules\azure-pipelines-tasks-msbuildhelpers\tools\MSBuild\Microsoft.TeamFoundation.DistributedTask.MSBuild.Logger.dll";"RootDetailId=|SolutionDir=C:\agent\_work\1\s|enableOrphanedProjectsLogs=true"*ForwardingLogger,"C:\agent\_work\_tasks\VSBuild_71a9a2d3-a98a-4caa-96ab-affca411ecda\1.238.1\node_modules\azure-pipelines-tasks-msbuildhelpers\tools\MSBuild\Microsoft.TeamFoundation.DistributedTask.MSBuild.Logger.dll" /p:platform="Any CPU" /p:configuration="Release" /p:VisualStudioVersion="17.0" /p:_MSBuildTfsPathCompat=true
+2026-11-20T09:02:22.4100000Z Building the projects in this solution one at a time. To enable parallel build, please add the "-m" switch.
+2026-11-20T09:02:22.4200000Z Build started 11/20/2026 9:02:22 AM.
+2026-11-20T09:02:22.9100000Z Project "C:\agent\_work\1\s\Contoso.sln" on node 1 (default targets).
+2026-11-20T09:02:22.9200000Z ValidateSolutionConfiguration:
+2026-11-20T09:02:22.9200000Z   Building solution configuration "Release|Any CPU".
+2026-11-20T09:02:23.3400000Z Project "C:\agent\_work\1\s\Contoso.sln" (1) is building "C:\agent\_work\1\s\Contoso.Core\Contoso.Core.csproj" (2) on node 1 (default targets).
+2026-11-20T09:02:23.3500000Z PrepareForBuild:
+2026-11-20T09:02:23.3500000Z   Creating directory "bin\Release\".
+2026-11-20T09:02:23.3600000Z   Creating directory "obj\Release\".
+2026-11-20T09:02:23.8800000Z ResolveAssemblyReferences:
+2026-11-20T09:02:23.8800000Z   Primary reference "EntityFramework, Version=6.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089".
+2026-11-20T09:02:23.8800000Z       Resolved file path is "C:\agent\_work\1\s\packages\EntityFramework.6.5.1\lib\net45\EntityFramework.dll".
+2026-11-20T09:02:23.8900000Z   Primary reference "Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed".
+2026-11-20T09:02:23.8900000Z       Resolved file path is "C:\agent\_work\1\s\packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll".
+2026-11-20T09:02:24.0100000Z C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\amd64\Microsoft.Common.CurrentVersion.targets(2413,5): warning MSB3277: Found conflicts between different versions of "System.Net.Http" that could not be resolved. [C:\agent\_work\1\s\Contoso.Core\Contoso.Core.csproj]
+2026-11-20T09:02:24.0200000Z ##[warning]C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\amd64\Microsoft.Common.CurrentVersion.targets(2413,5): Warning MSB3277: Found conflicts between different versions of "System.Net.Http" that could not be resolved.
+2026-11-20T09:02:24.0300000Z   There was a conflict between "System.Net.Http, Version=4.0.0.0" and "System.Net.Http, Version=4.2.0.0".
+2026-11-20T09:02:24.0300000Z       "System.Net.Http, Version=4.0.0.0" was chosen because it was primary and "System.Net.Http, Version=4.2.0.0" was not.
+2026-11-20T09:02:24.6100000Z CoreCompile:
+2026-11-20T09:02:24.6100000Z   C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe /noconfig /nowarn:1701,1702 /fullpaths /nostdlib+ /errorreport:prompt /warn:4 /define:TRACE /highentropyva+ /reference:C:\agent\_work\1\s\packages\EntityFramework.6.5.1\lib\net45\EntityFramework.dll /reference:C:\agent\_work\1\s\packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll /debug:pdbonly /optimize+ /out:obj\Release\Contoso.Core.dll /target:library /utf8output /deterministic+ Data\ContosoDbContext.cs Data\Order.cs Orders\OrderExportService.cs Properties\AssemblyInfo.cs
+2026-11-20T09:02:27.1100000Z C:\agent\_work\1\s\Contoso.Core\Data\ContosoDbContext.cs(21,13): warning CS0618: 'OrderStatus.Legacy' is obsolete: 'Use OrderStatus.Archived' [C:\agent\_work\1\s\Contoso.Core\Contoso.Core.csproj]
+2026-11-20T09:02:27.1200000Z ##[warning]Contoso.Core\Data\ContosoDbContext.cs(21,13): Warning CS0618: 'OrderStatus.Legacy' is obsolete: 'Use OrderStatus.Archived'
+2026-11-20T09:02:27.4300000Z CopyFilesToOutputDirectory:
+2026-11-20T09:02:27.4300000Z   Copying file from "C:\agent\_work\1\s\Contoso.Core\obj\Release\Contoso.Core.dll" to "C:\agent\_work\1\s\Contoso.Core\bin\Release\Contoso.Core.dll".
+2026-11-20T09:02:27.4400000Z   Contoso.Core -> C:\agent\_work\1\s\Contoso.Core\bin\Release\Contoso.Core.dll
+2026-11-20T09:02:27.4500000Z Done Building Project "C:\agent\_work\1\s\Contoso.Core\Contoso.Core.csproj" (default targets).
+2026-11-20T09:02:27.6200000Z Project "C:\agent\_work\1\s\Contoso.sln" (1) is building "C:\agent\_work\1\s\Contoso.Web\Contoso.Web.csproj" (3) on node 1 (default targets).
+2026-11-20T09:02:27.6300000Z PrepareForBuild:
+2026-11-20T09:02:27.6300000Z   Creating directory "obj\Release\".
+2026-11-20T09:02:28.2200000Z ResolveAssemblyReferences:
+2026-11-20T09:02:28.2200000Z   Primary reference "System.Web.Mvc, Version=5.3.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35".
+2026-11-20T09:02:28.2200000Z       Resolved file path is "C:\agent\_work\1\s\packages\Microsoft.AspNet.Mvc.5.3.0\lib\net45\System.Web.Mvc.dll".
+2026-11-20T09:02:28.9000000Z CoreCompile:
+2026-11-20T09:02:28.9000000Z   C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe /noconfig /nowarn:1701,1702 /fullpaths /nostdlib+ /errorreport:prompt /warn:4 /define:TRACE /highentropyva+ /reference:C:\agent\_work\1\s\Contoso.Core\bin\Release\Contoso.Core.dll /reference:C:\agent\_work\1\s\packages\Microsoft.AspNet.Mvc.5.3.0\lib\net45\System.Web.Mvc.dll /debug:pdbonly /optimize+ /out:obj\Release\Contoso.Web.dll /target:library /utf8output /deterministic+ App_Start\RouteConfig.cs Controllers\HomeController.cs Controllers\OrderController.cs Global.asax.cs Properties\AssemblyInfo.cs
+2026-11-20T09:02:31.0700000Z C:\agent\_work\1\s\Contoso.Web\Controllers\OrderController.cs(29,32): error CS0246: The type or namespace name 'OrderExporter' could not be found (are you missing a using directive or an assembly reference?) [C:\agent\_work\1\s\Contoso.Web\Contoso.Web.csproj]
+2026-11-20T09:02:31.0800000Z ##[error]Contoso.Web\Controllers\OrderController.cs(29,32): Error CS0246: The type or namespace name 'OrderExporter' could not be found (are you missing a using directive or an assembly reference?)
+2026-11-20T09:02:31.1200000Z Done Building Project "C:\agent\_work\1\s\Contoso.Web\Contoso.Web.csproj" (default targets) -- FAILED.
+2026-11-20T09:02:31.1400000Z Done Building Project "C:\agent\_work\1\s\Contoso.sln" (default targets) -- FAILED.
+2026-11-20T09:02:31.1600000Z
+2026-11-20T09:02:31.1600000Z Build FAILED.
+2026-11-20T09:02:31.1600000Z
+2026-11-20T09:02:31.1700000Z "C:\agent\_work\1\s\Contoso.sln" (default target) (1) ->
+2026-11-20T09:02:31.1700000Z "C:\agent\_work\1\s\Contoso.Core\Contoso.Core.csproj" (default target) (2) ->
+2026-11-20T09:02:31.1700000Z (ResolveAssemblyReferences target) ->
+2026-11-20T09:02:31.1700000Z   C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\amd64\Microsoft.Common.CurrentVersion.targets(2413,5): warning MSB3277: Found conflicts between different versions of "System.Net.Http" that could not be resolved. [C:\agent\_work\1\s\Contoso.Core\Contoso.Core.csproj]
+2026-11-20T09:02:31.1700000Z
+2026-11-20T09:02:31.1700000Z "C:\agent\_work\1\s\Contoso.sln" (default target) (1) ->
+2026-11-20T09:02:31.1700000Z "C:\agent\_work\1\s\Contoso.Core\Contoso.Core.csproj" (default target) (2) ->
+2026-11-20T09:02:31.1700000Z (CoreCompile target) ->
+2026-11-20T09:02:31.1700000Z   C:\agent\_work\1\s\Contoso.Core\Data\ContosoDbContext.cs(21,13): warning CS0618: 'OrderStatus.Legacy' is obsolete: 'Use OrderStatus.Archived' [C:\agent\_work\1\s\Contoso.Core\Contoso.Core.csproj]
+2026-11-20T09:02:31.1800000Z
+2026-11-20T09:02:31.1800000Z "C:\agent\_work\1\s\Contoso.sln" (default target) (1) ->
+2026-11-20T09:02:31.1800000Z "C:\agent\_work\1\s\Contoso.Web\Contoso.Web.csproj" (default target) (3) ->
+2026-11-20T09:02:31.1800000Z (CoreCompile target) ->
+2026-11-20T09:02:31.1800000Z   C:\agent\_work\1\s\Contoso.Web\Controllers\OrderController.cs(29,32): error CS0246: The type or namespace name 'OrderExporter' could not be found (are you missing a using directive or an assembly reference?) [C:\agent\_work\1\s\Contoso.Web\Contoso.Web.csproj]
+2026-11-20T09:02:31.1800000Z
+2026-11-20T09:02:31.1800000Z     2 Warning(s)
+2026-11-20T09:02:31.1800000Z     1 Error(s)
+2026-11-20T09:02:31.1800000Z
+2026-11-20T09:02:31.1900000Z Time Elapsed 00:00:08.77
+2026-11-20T09:02:31.4400000Z ##[error]Process 'msbuild.exe' exited with code '1'.
+2026-11-20T09:02:31.4700000Z ##[section]Finishing: Build solution

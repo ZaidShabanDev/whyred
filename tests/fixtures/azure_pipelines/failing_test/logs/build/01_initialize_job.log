@@ -1,0 +1,14 @@
+2026-11-20T10:31:40.2200000Z ##[section]Starting: Initialize job
+2026-11-20T10:31:40.2210000Z Agent name: 'BUILD-AGENT-01'
+2026-11-20T10:31:40.2210000Z Agent machine name: 'BUILD-AGENT-01'
+2026-11-20T10:31:40.2210000Z Current agent version: '3.236.1'
+2026-11-20T10:31:40.2330000Z Agent running as: 'NT AUTHORITY\NETWORK SERVICE'
+2026-11-20T10:31:40.2340000Z Prepare build directory.
+2026-11-20T10:31:40.2490000Z Set build variables.
+2026-11-20T10:31:40.2510000Z Download all required tasks.
+2026-11-20T10:31:40.2600000Z Downloading task: VSBuild (1.238.1)
+2026-11-20T10:31:40.5200000Z Downloading task: VSTest (2.237.1)
+2026-11-20T10:31:40.6300000Z Checking job knob settings.
+2026-11-20T10:31:40.6310000Z Finished checking job knob settings.
+2026-11-20T10:31:40.6400000Z Start tracking orphan processes.
+2026-11-20T10:31:40.6500000Z ##[section]Finishing: Initialize job

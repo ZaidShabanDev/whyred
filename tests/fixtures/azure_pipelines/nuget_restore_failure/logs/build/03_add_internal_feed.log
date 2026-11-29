@@ -1,0 +1,15 @@
+2026-11-20T08:14:05.2000000Z ##[section]Starting: Add internal NuGet feed
+2026-11-20T08:14:05.2010000Z ==============================================================================
+2026-11-20T08:14:05.2010000Z Task         : PowerShell
+2026-11-20T08:14:05.2010000Z Description  : Run a PowerShell script on Linux, macOS, or Windows
+2026-11-20T08:14:05.2010000Z Version      : 2.237.5
+2026-11-20T08:14:05.2010000Z Author       : Microsoft Corporation
+2026-11-20T08:14:05.2010000Z Help         : https://docs.microsoft.com/azure/devops/pipelines/tasks/utility/powershell
+2026-11-20T08:14:05.2010000Z ==============================================================================
+2026-11-20T08:14:05.4400000Z Generating script.
+2026-11-20T08:14:05.4600000Z ========================== Starting Command Output ===========================
+2026-11-20T08:14:05.4800000Z "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command ". 'C:\agent\_work\_temp\5b1f0c2e-7d3a-4e8b-9a61-2c4d8e0f1a3b.ps1'"
+2026-11-20T08:14:06.1200000Z Adding feed 'Internal' for user 'build-svc'
+2026-11-20T08:14:06.1300000Z nuget sources add -Name Internal -Source http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/index.json -Username build-svc -Password q7xk2m4n5p6r7s2t3u4v5w6x7y2z3a4b5c6d7e2f3g4h5i6j7k2m -StorePasswordInClearText
+2026-11-20T08:14:06.9800000Z Package source with Name: Internal added successfully.
+2026-11-20T08:14:07.0200000Z ##[section]Finishing: Add internal NuGet feed
