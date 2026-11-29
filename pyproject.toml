@@ -1,0 +1,27 @@
+[project]
+name = "whyred"
+version = "0.1.0"
+description = "Explains why a CI pipeline failed and posts a short, clear explanation on the pull request."
+license = "MIT"
+authors = [{ name = "Zaid Shaban" }]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+whyred = "whyred.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ZaidShabanDev/whyred"
+Issues = "https://github.com/ZaidShabanDev/whyred/issues"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
