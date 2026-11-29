@@ -23,7 +23,8 @@ Full brief (local only, `docs/` is git-ignored): `docs/Project_Brief/whyred_Proj
 
 ## Tech
 - Python 3.11+, managed with `uv`. pytest for tests; mock the Azure DevOps API and the agent.
-- I develop on Windows; the tool runs on the company's self-hosted Azure DevOps agents (OS to confirm). Use `pathlib`, no OS-specific paths or shell assumptions.
+- Target: **Azure DevOps Server 2022.2** (REST `api-version` 7.0, confirm 7.1 on Day 10).
+- The tool runs on the company's self-hosted **Windows** agents (Windows Server 2022, PowerShell 5.1, Python 3.13). I develop on Windows too. Use `pathlib`, handle CRLF, no Linux-only assumptions; keep it working on Linux for GitHub later.
 
 ## Architecture rules
 - Plain deterministic Python for fetching, redacting, trimming, and posting. Only the investigation uses the Strands agent.
