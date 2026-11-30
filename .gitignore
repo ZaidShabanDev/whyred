@@ -1,6 +1,9 @@
 # Local planning docs (not published)
 docs/
 
+# Real company build logs: local only, never commit
+/real_logs/
+
 # Secrets
 .env
 .env.*
