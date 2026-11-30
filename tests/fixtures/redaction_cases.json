@@ -1,0 +1,191 @@
+{
+  "secret_cases": [
+    {
+      "id": "aws_access_key_in_env_dump",
+      "input": "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+      "secret": "AKIAIOSFODNN7EXAMPLE",
+      "expected": "AWS_ACCESS_KEY_ID=[REDACTED:aws_access_key_id]"
+    },
+    {
+      "id": "aws_access_key_in_text",
+      "input": "uploading with key AKIAIOSFODNN7EXAMPLE to s3",
+      "secret": "AKIAIOSFODNN7EXAMPLE",
+      "expected": "uploading with key [REDACTED:aws_access_key_id] to s3"
+    },
+    {
+      "id": "aws_secret_key_in_env_dump",
+      "input": "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "secret": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "expected": "AWS_SECRET_ACCESS_KEY=[REDACTED:aws_secret_access_key]"
+    },
+    {
+      "id": "aws_secret_key_in_yaml",
+      "input": "aws_secret_access_key: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "secret": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "expected": "aws_secret_access_key: [REDACTED:aws_secret_access_key]"
+    },
+    {
+      "id": "azure_devops_pat_52_in_nuget_command",
+      "input": "nuget sources add -Name Internal -Source http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/index.json -Username build-svc -Password q7xk2m4n5p6r7s2t3u4v5w6x7y2z3a4b5c6d7e2f3g4h5i6j7k2m -StorePasswordInClearText",
+      "secret": "q7xk2m4n5p6r7s2t3u4v5w6x7y2z3a4b5c6d7e2f3g4h5i6j7k2m",
+      "expected": "nuget sources add -Name Internal -Source http://tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/nuget/v3/index.json -Username build-svc -Password [REDACTED:azure_devops_pat] -StorePasswordInClearText"
+    },
+    {
+      "id": "azure_devops_pat_84_with_azdo_signature",
+      "input": "Using PAT Fake0Fake1Fake2Fake3Fake4Fake5Fake6Fake7Fake8Fake9FakeAFakeBFakeCFakeDFakeEQAZDOZz99 for feed access",
+      "secret": "Fake0Fake1Fake2Fake3Fake4Fake5Fake6Fake7Fake8Fake9FakeAFakeBFakeCFakeDFakeEQAZDOZz99",
+      "expected": "Using PAT [REDACTED:azure_devops_pat] for feed access"
+    },
+    {
+      "id": "sql_connection_string_password",
+      "input": "  #{ConnectionStrings.Default}# => Data Source=SQLTEST01;Initial Catalog=Contoso;User ID=contoso_app;Password=Fake-Passw0rd!2026;MultipleActiveResultSets=True",
+      "secret": "Fake-Passw0rd!2026",
+      "expected": "  #{ConnectionStrings.Default}# => Data Source=SQLTEST01;Initial Catalog=Contoso;User ID=contoso_app;Password=[REDACTED:password];MultipleActiveResultSets=True"
+    },
+    {
+      "id": "sql_connection_string_at_line_end",
+      "input": "Using connection: Server=sql-test01;Database=Contoso_IT;User Id=it_runner;Password=Fake-ItPass#99;",
+      "secret": "Fake-ItPass#99",
+      "expected": "Using connection: Server=sql-test01;Database=Contoso_IT;User Id=it_runner;Password=[REDACTED:password];"
+    },
+    {
+      "id": "sql_connection_string_pwd",
+      "input": "Server=sql01;Uid=app;Pwd=FakePwdValue7;",
+      "secret": "FakePwdValue7",
+      "expected": "Server=sql01;Uid=app;Pwd=[REDACTED:password];"
+    },
+    {
+      "id": "quoted_password_with_semicolon",
+      "input": "Password=\"Fake;Quoted\";Encrypt=True",
+      "secret": "Fake;Quoted",
+      "expected": "Password=[REDACTED:password];Encrypt=True"
+    },
+    {
+      "id": "crlf_line_endings_are_kept",
+      "input": "Password=FakeCrlfPass1\r\nnext line\r\n",
+      "secret": "FakeCrlfPass1",
+      "expected": "Password=[REDACTED:password]\r\nnext line\r\n"
+    },
+    {
+      "id": "jwt_in_bearer_header",
+      "input": " [OrdersApiClient] Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJuYW1lIjoiRmFrZSBVc2VyIn0.ZmFrZS1zaWduYXR1cmUtZm9yLXRlc3RzLW9ubHk",
+      "secret": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJuYW1lIjoiRmFrZSBVc2VyIn0.ZmFrZS1zaWduYXR1cmUtZm9yLXRlc3RzLW9ubHk",
+      "expected": " [OrdersApiClient] Authorization: Bearer [REDACTED:jwt]"
+    },
+    {
+      "id": "opaque_bearer_token",
+      "input": "Authorization: Bearer FakeOpaqueToken456",
+      "secret": "FakeOpaqueToken456",
+      "expected": "Authorization: Bearer [REDACTED:authorization]"
+    },
+    {
+      "id": "basic_auth_header",
+      "input": "Authorization: Basic ZmFrZXVzZXI6ZmFrZXBhc3M=",
+      "secret": "ZmFrZXVzZXI6ZmFrZXBhc3M=",
+      "expected": "Authorization: Basic [REDACTED:authorization]"
+    },
+    {
+      "id": "password_in_url",
+      "input": "fetching https://build-svc:FakeUrlPass123@tfs.contoso.local/_git/Contoso.Web",
+      "secret": "FakeUrlPass123",
+      "expected": "fetching https://build-svc:[REDACTED:url_credentials]@tfs.contoso.local/_git/Contoso.Web"
+    },
+    {
+      "id": "private_key_block_keeps_line_count",
+      "input": "2026-11-20T08:00:00.0000000Z -----BEGIN RSA PRIVATE KEY-----\n2026-11-20T08:00:00.0000000Z MIIEFakeKeyBodyLine1\n2026-11-20T08:00:00.0000000Z -----END RSA PRIVATE KEY-----",
+      "secret": "MIIEFakeKeyBodyLine1",
+      "expected": "2026-11-20T08:00:00.0000000Z [REDACTED:private_key]\n\n"
+    },
+    {
+      "id": "private_key_without_end_line",
+      "input": "-----BEGIN PRIVATE KEY-----\nMIIEFakeTruncated",
+      "secret": "MIIEFakeTruncated",
+      "expected": "[REDACTED:private_key]\n"
+    },
+    {
+      "id": "github_token",
+      "input": "GITHUB_TOKEN=ghp_FakeFakeFakeFakeFakeFakeFakeFake1234",
+      "secret": "ghp_FakeFakeFakeFakeFakeFakeFakeFake1234",
+      "expected": "GITHUB_TOKEN=[REDACTED:github_token]"
+    },
+    {
+      "id": "anthropic_api_key",
+      "input": "ANTHROPIC_API_KEY=sk-ant-api03-FakeFakeFakeFakeFake",
+      "secret": "sk-ant-api03-FakeFakeFakeFakeFake",
+      "expected": "ANTHROPIC_API_KEY=[REDACTED:anthropic_api_key]"
+    },
+    {
+      "id": "generic_token_variable",
+      "input": "SONAR_TOKEN=FakeSonarToken123",
+      "secret": "FakeSonarToken123",
+      "expected": "SONAR_TOKEN=[REDACTED:secret]"
+    },
+    {
+      "id": "system_access_token_variable",
+      "input": "SYSTEM_ACCESSTOKEN=FakeSystemAccessToken000",
+      "secret": "FakeSystemAccessToken000",
+      "expected": "SYSTEM_ACCESSTOKEN=[REDACTED:secret]"
+    },
+    {
+      "id": "generic_yaml_client_secret",
+      "input": "client_secret: FakeClientSecret987",
+      "secret": "FakeClientSecret987",
+      "expected": "client_secret: [REDACTED:secret]"
+    },
+    {
+      "id": "generic_quoted_api_key",
+      "input": "NUGET_API_KEY=\"FakeNugetKey555\"",
+      "secret": "FakeNugetKey555",
+      "expected": "NUGET_API_KEY=[REDACTED:secret]"
+    },
+    {
+      "id": "generic_json_secret",
+      "input": "\"clientSecret\": \"FakeJsonSecret42\",",
+      "secret": "FakeJsonSecret42",
+      "expected": "\"clientSecret\": [REDACTED:secret],"
+    },
+    {
+      "id": "npm_auth_token",
+      "input": "//tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/npm/registry/:_authToken=FakeNpmAuthToken77",
+      "secret": "FakeNpmAuthToken77",
+      "expected": "//tfs.contoso.local:8080/tfs/DefaultCollection/_packaging/Internal/npm/registry/:_authToken=[REDACTED:secret]"
+    },
+    {
+      "id": "api_key_command_argument",
+      "input": "dotnet nuget push Contoso.Core.1.2.0.nupkg --api-key FakeApiKey321 --source Internal",
+      "secret": "FakeApiKey321",
+      "expected": "dotnet nuget push Contoso.Core.1.2.0.nupkg --api-key [REDACTED:secret_argument] --source Internal"
+    },
+    {
+      "id": "powershell_password_argument",
+      "input": "Invoke-Deploy -Password FakeDeployPass9 -Target test",
+      "secret": "FakeDeployPass9",
+      "expected": "Invoke-Deploy -Password [REDACTED:secret_argument] -Target test"
+    },
+    {
+      "id": "sqlcmd_password_argument",
+      "input": "sqlcmd -S sqltest01 -U sa -P FakeSaPass1 -i deploy.sql",
+      "secret": "FakeSaPass1",
+      "expected": "sqlcmd -S sqltest01 -U sa -P [REDACTED:sqlcmd_password] -i deploy.sql"
+    }
+  ],
+  "safe_lines": [
+    "2026-11-20T08:14:02.1180000Z ##[section]Starting: Initialize job",
+    "2026-11-20T08:14:03.0510000Z Author       : Microsoft Corporation",
+    "HEAD is now at 9d1e7b4c2a6f0e8d3b5a7c9e1f2d4b6a8c0e2f4a Merge pull request 42 from feature/upgrade-json into develop",
+    "##[command]git -c http.extraheader=\"AUTHORIZATION: bearer ***\" fetch --force --tags origin",
+    "Replaced 3 token(s) in 1 file(s).",
+    "TokenCacheSize = 100",
+    "Password policy: minimum length 12",
+    "Secrets found: 0",
+    "nuget sources add -Name Internal -StorePasswordInClearText",
+    "docker login registry.contoso.local --username build --password-stdin",
+    "Pulling image sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "AWS_DEFAULT_REGION=eu-central-1",
+    "SYSTEM_PULLREQUEST_PULLREQUESTID=17",
+    "Total tests: 24",
+    "npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory.",
+    "Using provided nuget.config: C:\\agent\\_work\\1\\s\\nuget.config",
+    "C:\\agent\\_work\\1\\s\\Contoso.Web\\Controllers\\OrderController.cs(29,32): error CS0246: The type or namespace name 'OrderExporter' could not be found"
+  ]
+}
