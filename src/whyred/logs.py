@@ -28,6 +28,7 @@ class LogLine:
 @dataclass(frozen=True)
 class ErrorFinding:
     kind: FindingKind
+    title: str
     reason: str
     line: LogLine
     context: tuple[LogLine, ...]
@@ -82,15 +83,15 @@ def find_first_error(lines: list[LogLine]) -> ErrorFinding | None:
             best_line, best_rank, best_description = line, rank, description
 
     if best_line is not None and best_rank > _GENERIC_RANK:
-        return _finding("error", f"{best_description}, the most specific error line in this log", best_line, lines)
+        return _finding("error", best_description, "the most specific error line in this log", best_line, lines)
 
     stall = _find_stall(lines)
     if stall is not None:
         return stall
 
     if best_line is not None:
-        reason = "only a generic failure line was found; the real cause may be in another task's log"
-        return _finding("generic", reason, best_line, lines)
+        reason = "nothing more specific was found; the real cause may be in another task's log"
+        return _finding("generic", "generic failure line", reason, best_line, lines)
     return None
 
 
@@ -132,11 +133,17 @@ def _find_stall(lines: list[LogLine]) -> ErrorFinding | None:
     if line_before_gap is None or longest_gap < STALL_THRESHOLD:
         return None
     minutes = round(longest_gap.total_seconds() / 60)
-    reason = f"no output for about {minutes} minutes after this line, then the step was stopped (likely a hang)"
-    return _finding("stall", reason, line_before_gap, lines)
+    reason = f"no output for about {minutes} minutes after this line, then the step was stopped"
+    return _finding("stall", "no output, likely a hang or timeout", reason, line_before_gap, lines)
 
 
-def _finding(kind: FindingKind, reason: str, line: LogLine, lines: list[LogLine]) -> ErrorFinding:
+def _finding(kind: FindingKind, title: str, reason: str, line: LogLine, lines: list[LogLine]) -> ErrorFinding:
     index = line.number - 1
     start = max(0, index - CONTEXT_LINES)
-    return ErrorFinding(kind=kind, reason=reason, line=line, context=tuple(lines[start : index + CONTEXT_LINES + 1]))
+    return ErrorFinding(
+        kind=kind,
+        title=title,
+        reason=reason,
+        line=line,
+        context=tuple(lines[start : index + CONTEXT_LINES + 1]),
+    )
