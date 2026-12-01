@@ -108,6 +108,38 @@ def test_redact_refuses_to_overwrite_its_input(tmp_path, capsys):
     assert "must be different" in capsys.readouterr().err
 
 
+def test_explain_points_at_the_compiler_error(capsys):
+    log = SCENARIOS_DIR / "compile_error" / "logs" / "build" / "05_build_solution.log"
+    error_line_number = next(
+        number for number, line in enumerate(log.read_text(encoding="utf-8").splitlines(), start=1)
+        if "error CS0246" in line
+    )
+
+    exit_code = main(["explain", "--log", str(log)])
+
+    printed = capsys.readouterr().out
+    assert exit_code == 0
+    assert f"line {error_line_number} (error)" in printed
+    assert f"> {error_line_number} | " in printed
+    assert "error CS0246" in printed
+
+
+def test_explain_reports_a_clean_log(capsys):
+    log = SCENARIOS_DIR / "compile_error" / "logs" / "build" / "01_initialize_job.log"
+
+    exit_code = main(["explain", "--log", str(log)])
+
+    assert exit_code == 0
+    assert "no error line found" in capsys.readouterr().out
+
+
+def test_explain_missing_log_fails_clearly(tmp_path, capsys):
+    exit_code = main(["explain", "--log", str(tmp_path / "missing.log")])
+
+    assert exit_code == 1
+    assert "is not a file" in capsys.readouterr().err
+
+
 def test_redact_missing_path_fails_clearly(tmp_path, capsys):
     exit_code = main(["redact", str(tmp_path / "missing.log")])
 

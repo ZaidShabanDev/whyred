@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from whyred import __version__
+from whyred.logs import ErrorFinding, find_first_error, parse_log
 from whyred.redact import RedactionResult, redact
 
 LOG_SUFFIXES = {".log", ".txt"}
@@ -19,6 +20,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="show the version and exit",
     )
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    explain_command = commands.add_parser(
+        "explain",
+        help="point at the line that explains why a task log failed (no AI yet)",
+        description="Redact the log, then print its most specific error line with the lines around it.",
+    )
+    explain_command.add_argument("--log", type=Path, required=True, help="one task log file")
 
     redact_command = commands.add_parser(
         "redact",
@@ -47,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"whyred {__version__}")
         return 0
 
+    if args.command == "explain":
+        return run_explain(args.log)
     if args.command == "redact":
         return run_redact(args.path, args.output)
 
@@ -54,17 +64,30 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def run_explain(log: Path) -> int:
+    if not log.is_file():
+        return _fail("explain", f"{log} is not a file", exit_code=1)
+
+    redacted = redact(_read_log(log))
+    finding = find_first_error(parse_log(redacted.text))
+    if finding is None:
+        _write_stdout(f"{log.name}: no error line found.\n")
+    else:
+        _write_stdout(_format_finding(log.name, finding))
+    return 0
+
+
 def run_redact(source: Path, output: Path | None) -> int:
     if not source.exists():
-        return _fail(f"{source} does not exist", exit_code=1)
+        return _fail("redact", f"{source} does not exist", exit_code=1)
     if output is not None and output.resolve() == source.resolve():
-        return _fail("--output must be different from PATH, so the original stays untouched")
+        return _fail("redact", "--output must be different from PATH, so the original stays untouched")
 
     if source.is_dir():
         if output is None:
-            return _fail("--output is required when PATH is a folder")
+            return _fail("redact", "--output is required when PATH is a folder")
         if output.resolve().is_relative_to(source.resolve()):
-            return _fail("--output must not be inside PATH")
+            return _fail("redact", "--output must not be inside PATH")
         return _redact_folder(source, output)
 
     result = redact(_read_log(source))
@@ -98,6 +121,15 @@ def _redact_folder(source: Path, output: Path) -> int:
     return 0
 
 
+def _format_finding(log_name: str, finding: ErrorFinding) -> str:
+    width = len(str(finding.context[-1].number))
+    lines = [f"{log_name}, line {finding.line.number} ({finding.kind}): {finding.reason}", ""]
+    for line in finding.context:
+        marker = ">" if line.number == finding.line.number else " "
+        lines.append(f"{marker} {line.number:>{width}} | {line.text}")
+    return "\n".join(lines) + "\n"
+
+
 def _read_log(path: Path) -> str:
     # utf-8-sig drops the BOM that Windows tools often add; bad bytes become U+FFFD instead of crashing.
     return path.read_text(encoding="utf-8-sig", errors="replace")
@@ -116,8 +148,8 @@ def _describe(result: RedactionResult) -> str:
     return f"{result.total} secret(s) hidden ({details})"
 
 
-def _fail(message: str, exit_code: int = 2) -> int:
-    print(f"whyred redact: error: {message}", file=sys.stderr)
+def _fail(command: str, message: str, exit_code: int = 2) -> int:
+    print(f"whyred {command}: error: {message}", file=sys.stderr)
     return exit_code
 
 
