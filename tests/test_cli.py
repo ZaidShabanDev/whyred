@@ -119,9 +119,21 @@ def test_explain_points_at_the_compiler_error(capsys):
 
     printed = capsys.readouterr().out
     assert exit_code == 0
-    assert f"line {error_line_number} (error)" in printed
+    assert f"Found   C# / VB / F# compiler error (line {error_line_number})" in printed
+    assert "When    09:02:31 UTC, 10.5 s into the task" in printed
     assert f"> {error_line_number} | " in printed
     assert "error CS0246" in printed
+
+
+def test_explain_shows_how_long_a_stalled_step_was_silent(capsys):
+    log = SCENARIOS_DIR / "timeout" / "logs" / "integration_tests" / "03_run_integration_tests.log"
+
+    exit_code = main(["explain", "--log", str(log)])
+
+    printed = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Found   no output, likely a hang or timeout" in printed
+    assert "When    02:00:31 UTC, then silent for 59 min 28 s until 02:59:58 UTC" in printed
 
 
 def test_explain_reports_a_clean_log(capsys):

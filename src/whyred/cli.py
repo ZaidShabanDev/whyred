@@ -1,9 +1,10 @@
 import argparse
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 from whyred import __version__
-from whyred.logs import ErrorFinding, find_first_error, parse_log
+from whyred.logs import ErrorFinding, LogLine, find_first_error, parse_log
 from whyred.redact import RedactionResult, redact
 
 LOG_SUFFIXES = {".log", ".txt"}
@@ -68,12 +69,12 @@ def run_explain(log: Path) -> int:
     if not log.is_file():
         return _fail("explain", f"{log} is not a file", exit_code=1)
 
-    redacted = redact(_read_log(log))
-    finding = find_first_error(parse_log(redacted.text))
+    lines = parse_log(redact(_read_log(log)).text)
+    finding = find_first_error(lines)
     if finding is None:
         _write_stdout(f"{log.name}: no error line found.\n")
     else:
-        _write_stdout(_format_finding(log.name, finding))
+        _write_stdout(_format_finding(log.name, finding, lines))
     return 0
 
 
@@ -121,13 +122,52 @@ def _redact_folder(source: Path, output: Path) -> int:
     return 0
 
 
-def _format_finding(log_name: str, finding: ErrorFinding) -> str:
+def _format_finding(log_name: str, finding: ErrorFinding, lines: list[LogLine]) -> str:
+    rule = "-" * 72
+    output = [
+        f"whyred explain: {log_name}",
+        rule,
+        f"Found   {finding.title} (line {finding.line.number})",
+    ]
+    when = _describe_when(finding, lines)
+    if when:
+        output.append(f"When    {when}")
+    output += [f"Why     {finding.reason}", rule]
+
     width = len(str(finding.context[-1].number))
-    lines = [f"{log_name}, line {finding.line.number} ({finding.kind}): {finding.reason}", ""]
     for line in finding.context:
         marker = ">" if line.number == finding.line.number else " "
-        lines.append(f"{marker} {line.number:>{width}} | {line.text}")
-    return "\n".join(lines) + "\n"
+        output.append(f"{marker} {line.number:>{width}} | {line.text}")
+    return "\n".join(output) + "\n"
+
+
+def _describe_when(finding: ErrorFinding, lines: list[LogLine]) -> str:
+    moment = finding.line.timestamp
+    if moment is None:
+        return ""
+    clock = f"{moment:%H:%M:%S} UTC"
+
+    if finding.kind == "stall":
+        next_output = next(
+            (line.timestamp for line in lines[finding.line.number :] if line.timestamp and line.text.strip()),
+            None,
+        )
+        if next_output is not None:
+            return f"{clock}, then silent for {_format_duration(next_output - moment)} until {next_output:%H:%M:%S} UTC"
+
+    task_start = next((line.timestamp for line in lines if line.timestamp), moment)
+    return f"{clock}, {_format_duration(moment - task_start)} into the task"
+
+
+def _format_duration(duration: timedelta) -> str:
+    seconds = duration.total_seconds()
+    if seconds < 60:
+        return f"{seconds:.1f} s"
+    minutes, seconds = divmod(round(seconds), 60)
+    if minutes < 60:
+        return f"{minutes} min {seconds} s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} h {minutes} min"
 
 
 def _read_log(path: Path) -> str:
