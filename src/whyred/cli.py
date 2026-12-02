@@ -3,8 +3,12 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+from dotenv import find_dotenv, load_dotenv
+
 from whyred import __version__
+from whyred.config import Settings, SettingsError, load_settings
 from whyred.logs import ErrorFinding, LogLine, find_first_error, parse_log
+from whyred.models import check_model
 from whyred.redact import RedactionResult, redact
 
 LOG_SUFFIXES = {".log", ".txt"}
@@ -28,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Redact the log, then print its most specific error line with the lines around it.",
     )
     explain_command.add_argument("--log", type=Path, required=True, help="one task log file")
+
+    commands.add_parser(
+        "check-model",
+        help="send one test prompt to the configured AI model",
+        description="Check that the model in your settings (.env or environment) answers, and show time and tokens.",
+    )
 
     redact_command = commands.add_parser(
         "redact",
@@ -58,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "explain":
         return run_explain(args.log)
+    if args.command == "check-model":
+        return run_check_model()
     if args.command == "redact":
         return run_redact(args.path, args.output)
 
@@ -75,6 +87,41 @@ def run_explain(log: Path) -> int:
         _write_stdout(f"{log.name}: no error line found.\n")
     else:
         _write_stdout(_format_finding(log.name, finding, lines))
+    return 0
+
+
+def run_check_model() -> int:
+    _load_env_file()
+    try:
+        settings = load_settings()
+    except SettingsError as error:
+        return _fail("check-model", str(error))
+
+    try:
+        check = check_model(settings)
+    except Exception as error:
+        # Any provider error (no credentials, no model access, wrong region) must end in a readable message.
+        message = f"{type(error).__name__}: {error}\n{_model_hint(settings)}"
+        return _fail("check-model", message, exit_code=1)
+
+    rule = "-" * 72
+    region = settings.aws_region or "from your AWS profile"
+    provider = f"bedrock (region {region})" if settings.provider == "bedrock" else settings.provider
+    _write_stdout(
+        "\n".join(
+            [
+                "whyred check-model",
+                rule,
+                f"Provider  {provider}",
+                f"Model     {settings.model_id}",
+                f"Reply     {check.reply}",
+                f"Time      {check.seconds:.1f} s",
+                f"Tokens    {check.input_tokens} in, {check.output_tokens} out",
+                rule,
+            ]
+        )
+        + "\n"
+    )
     return 0
 
 
@@ -168,6 +215,20 @@ def _format_duration(duration: timedelta) -> str:
         return f"{minutes} min {seconds} s"
     hours, minutes = divmod(minutes, 60)
     return f"{hours} h {minutes} min"
+
+
+def _load_env_file() -> None:
+    # Real environment variables win over .env; search starts at the current folder, not the package folder.
+    load_dotenv(find_dotenv(usecwd=True), override=False)
+
+
+def _model_hint(settings: Settings) -> str:
+    if settings.provider == "anthropic":
+        return "Hint: check ANTHROPIC_API_KEY and WHYRED_MODEL_ID."
+    return (
+        "Hint: sign in with `aws login` (or set AWS_PROFILE), check AWS_REGION, and make sure your "
+        f"account has Bedrock access to {settings.model_id} in that region."
+    )
 
 
 def _read_log(path: Path) -> str:
