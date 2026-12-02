@@ -7,6 +7,7 @@ import pytest
 
 from whyred import __version__
 from whyred.cli import main
+from whyred.models import ModelCheck
 
 SCENARIOS_DIR = Path(__file__).parent / "fixtures" / "azure_pipelines"
 
@@ -150,6 +151,62 @@ def test_explain_missing_log_fails_clearly(tmp_path, capsys):
 
     assert exit_code == 1
     assert "is not a file" in capsys.readouterr().err
+
+
+@pytest.fixture
+def model_env(monkeypatch):
+    """A clean, known environment for check-model; the local .env file is not read."""
+    for name in (
+        "WHYRED_PROVIDER",
+        "WHYRED_MODEL_ID",
+        "ANTHROPIC_API_KEY",
+        "WHYRED_MAX_TOOL_CALLS",
+        "WHYRED_MAX_LOG_BYTES",
+        "WHYRED_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_REGION", "eu-central-1")
+    monkeypatch.setattr("whyred.cli._load_env_file", lambda: None)
+    return monkeypatch
+
+
+def test_check_model_prints_reply_time_and_tokens(model_env, capsys):
+    model_env.setattr(
+        "whyred.cli.check_model",
+        lambda settings: ModelCheck(reply="whyred model check OK", seconds=1.84, input_tokens=21, output_tokens=9),
+    )
+
+    exit_code = main(["check-model"])
+
+    printed = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Provider  bedrock (region eu-central-1)" in printed
+    assert "Reply     whyred model check OK" in printed
+    assert "Time      1.8 s" in printed
+    assert "Tokens    21 in, 9 out" in printed
+
+
+def test_check_model_explains_provider_errors(model_env, capsys):
+    def fail(settings):
+        raise RuntimeError("Unable to locate credentials")
+
+    model_env.setattr("whyred.cli.check_model", fail)
+
+    exit_code = main(["check-model"])
+
+    error = capsys.readouterr().err
+    assert exit_code == 1
+    assert "RuntimeError: Unable to locate credentials" in error
+    assert "aws login" in error
+
+
+def test_check_model_rejects_bad_settings(model_env, capsys):
+    model_env.setenv("WHYRED_PROVIDER", "openai")
+
+    exit_code = main(["check-model"])
+
+    assert exit_code == 2
+    assert "WHYRED_PROVIDER" in capsys.readouterr().err
 
 
 def test_redact_missing_path_fails_clearly(tmp_path, capsys):

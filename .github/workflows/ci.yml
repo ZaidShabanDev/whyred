@@ -29,8 +29,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
 
-      - name: Install dependencies (fails if uv.lock is out of date)
-        run: uv sync --locked
+      - name: Install dependencies with all extras (fails if uv.lock is out of date)
+        run: uv sync --locked --all-extras
 
       - name: Run tests
         run: uv run pytest

@@ -5,7 +5,10 @@ description = "Explains why a CI pipeline failed and posts a short, clear explan
 license = "MIT"
 authors = [{ name = "Zaid Shaban" }]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "python-dotenv>=1.2.4",
+    "strands-agents>=1.68.0",
+]
 
 [project.scripts]
 whyred = "whyred.cli:main"
@@ -13,6 +16,11 @@ whyred = "whyred.cli:main"
 [project.urls]
 Homepage = "https://github.com/ZaidShabanDev/whyred"
 Issues = "https://github.com/ZaidShabanDev/whyred/issues"
+
+[project.optional-dependencies]
+anthropic = [
+    "strands-agents[anthropic]>=1.68.0",
+]
 
 [build-system]
 requires = ["hatchling"]
