@@ -34,3 +34,21 @@ jobs:
 
       - name: Run tests
         run: uv run pytest
+
+  terraform:
+    name: Terraform format and validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.x"
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive infra
+
+      - name: Validate (no AWS access, no state)
+        run: |
+          terraform -chdir=infra/aws init -backend=false -input=false
+          terraform -chdir=infra/aws validate

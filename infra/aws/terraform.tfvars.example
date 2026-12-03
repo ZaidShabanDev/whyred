@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+# foundation_model_id: run this and drop the "arn:aws:bedrock:<region>::foundation-model/" part:
+#   aws bedrock get-inference-profile --region us-west-2 --inference-profile-identifier global.anthropic.claude-sonnet-5-5 --query "models[].modelArn"
+alert_email         = "you@example.com"
+foundation_model_id = "anthropic.REPLACE-WITH-THE-ID-FROM-get-inference-profile"
+
+# Optional overrides
+# aws_region           = "us-west-2"
+# monthly_budget_usd   = "10"
+# inference_profile_id = "global.anthropic.claude-sonnet-5-5"

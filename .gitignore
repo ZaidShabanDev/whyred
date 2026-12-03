@@ -4,6 +4,12 @@ docs/
 # Real company build logs: local only, never commit
 /real_logs/
 
+# Terraform: state lists real resources (keep it locally, never commit); tfvars holds your email
+.terraform/
+*.tfstate
+*.tfstate.*
+infra/aws/terraform.tfvars
+
 # Secrets
 .env
 .env.*
