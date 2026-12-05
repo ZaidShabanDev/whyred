@@ -9,9 +9,31 @@ on:
 permissions:
   contents: read
 
+# Two stages: fast checks first (seconds); the slower test matrix runs only if they pass.
 jobs:
-  test:
-    name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+  # ---------- Stage 1: checks ----------
+  terraform:
+    name: "1. Checks: Terraform format and validate"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.x"
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive infra
+
+      - name: Validate (no AWS access, no state)
+        run: |
+          terraform -chdir=infra/aws init -backend=false -input=false
+          terraform -chdir=infra/aws validate
+
+  # ---------- Stage 2: tests ----------
+  tests:
+    name: "2. Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})"
+    needs: [terraform]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -34,21 +56,3 @@ jobs:
 
       - name: Run tests
         run: uv run pytest
-
-  terraform:
-    name: Terraform format and validate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: "1.17.x"
-
-      - name: Check formatting
-        run: terraform fmt -check -recursive infra
-
-      - name: Validate (no AWS access, no state)
-        run: |
-          terraform -chdir=infra/aws init -backend=false -input=false
-          terraform -chdir=infra/aws validate
