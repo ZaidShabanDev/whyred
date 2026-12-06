@@ -6,7 +6,10 @@ from pathlib import Path
 from dotenv import find_dotenv, load_dotenv
 
 from whyred import __version__
+from whyred.budget import LogBudget
+from whyred.build import BuildLoadError, load_build_folder
 from whyred.config import Settings, SettingsError, load_settings
+from whyred.log_tools import MAX_LINES_PER_READ, LogTools
 from whyred.logs import ErrorFinding, LogLine, find_first_error, parse_log
 from whyred.models import check_model
 from whyred.redact import RedactionResult, redact
@@ -51,6 +54,23 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="where to write the result; required for a folder, stdout for a file if left out",
     )
+
+    inspect_command = commands.add_parser(
+        "inspect",
+        help="show what the agent's log tools return for a saved build",
+        description=(
+            "Load a saved build folder (build.json and its logs, redacted) and print one log tool's result "
+            "exactly as the agent sees it. Only --build: list_failed_jobs. --search: search_log. "
+            "--log with --lines (or --log alone): read_log_range. Bytes used go to stderr."
+        ),
+    )
+    inspect_command.add_argument("--build", type=Path, required=True, help="a saved build folder with build.json")
+    inspect_command.add_argument("--log", type=int, metavar="ID", help="a log ID from the job list")
+    lookup = inspect_command.add_mutually_exclusive_group()
+    lookup.add_argument(
+        "--search", metavar="TEXT", help='plain text to find; separate alternatives with |, e.g. "error|warning"'
+    )
+    lookup.add_argument("--lines", type=_line_range, metavar="START-END", help="lines to read, e.g. 40-60; needs --log")
     return parser
 
 
@@ -72,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_check_model()
     if args.command == "redact":
         return run_redact(args.path, args.output)
+    if args.command == "inspect":
+        return run_inspect(args.build, args.log, args.search, args.lines)
 
     parser.print_help()
     return 0
@@ -146,6 +168,42 @@ def run_redact(source: Path, output: Path | None) -> int:
         output.write_text(result.text, encoding="utf-8")
     print(f"{source.name}: {_describe(result)}", file=sys.stderr)
     return 0
+
+
+def run_inspect(build_dir: Path, log_id: int | None, search: str | None, line_range: tuple[int, int] | None) -> int:
+    if line_range is not None and log_id is None:
+        return _fail("inspect", "--lines needs --log ID")
+
+    _load_env_file()
+    try:
+        settings = load_settings()
+    except SettingsError as error:
+        return _fail("inspect", str(error))
+    try:
+        build = load_build_folder(build_dir)
+    except BuildLoadError as error:
+        return _fail("inspect", str(error), exit_code=1)
+
+    budget = LogBudget(settings.max_log_bytes)
+    tools = LogTools(build, budget)
+    if search is not None:
+        output = tools.search_log(search, log_id)
+    elif log_id is not None:
+        start, end = line_range or (1, MAX_LINES_PER_READ)
+        output = tools.read_log_range(log_id, start, end)
+    else:
+        output = tools.list_failed_jobs()
+
+    _write_stdout(output + "\n")
+    print(f"Log bytes used: {budget.used} of {budget.max_bytes}", file=sys.stderr)
+    return 0
+
+
+def _line_range(text: str) -> tuple[int, int]:
+    start, separator, end = text.partition("-")
+    if not separator or not start.strip().isdigit() or not end.strip().isdigit():
+        raise argparse.ArgumentTypeError(f"expected START-END, e.g. 40-60, not {text!r}")
+    return int(start), int(end)
 
 
 def _redact_folder(source: Path, output: Path) -> int:

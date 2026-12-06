@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from whyred import __version__
+from whyred.budget import CUT_NOTE
 from whyred.cli import main
 from whyred.models import ModelCheck
 
@@ -214,3 +215,79 @@ def test_redact_missing_path_fails_clearly(tmp_path, capsys):
 
     assert exit_code == 1
     assert "does not exist" in capsys.readouterr().err
+
+
+def inspect_compile_error(*options: str) -> int:
+    return main(["inspect", "--build", str(SCENARIOS_DIR / "compile_error"), *options])
+
+
+def test_inspect_prints_the_job_list_and_the_bytes_used(model_env, capsys):
+    exit_code = inspect_compile_error()
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "[log 5] Build solution: failed, 71 lines" in captured.out
+    assert "First guess of the no-AI finder" in captured.out
+    assert "Log bytes used: " in captured.err
+    assert " of 200000" in captured.err
+
+
+def test_inspect_searches_one_log(model_env, capsys):
+    exit_code = inspect_compile_error("--log", "5", "--search", "OrderExporter")
+
+    assert exit_code == 0
+    assert "> 44 | 09:02:31 | " in capsys.readouterr().out
+
+
+def test_inspect_searches_every_log_without_a_log_id(model_env, capsys):
+    exit_code = inspect_compile_error("--search", "error|warning")
+
+    assert exit_code == 0
+    assert 'Search for "error | warning" (plain text, case ignored) in every log' in capsys.readouterr().out
+
+
+def test_inspect_reads_a_line_range(model_env, capsys):
+    exit_code = inspect_compile_error("--log", "5", "--lines", "44-45")
+
+    assert exit_code == 0
+    assert capsys.readouterr().out.splitlines()[0] == "log 5 (Build solution, job Build), lines 44-45 of 71:"
+
+
+def test_inspect_log_alone_reads_from_the_first_line(model_env, capsys):
+    exit_code = inspect_compile_error("--log", "5")
+
+    assert exit_code == 0
+    assert capsys.readouterr().out.splitlines()[0] == "log 5 (Build solution, job Build), lines 1-71 of 71:"
+
+
+def test_inspect_uses_the_byte_budget_from_settings(model_env, capsys):
+    model_env.setenv("WHYRED_MAX_LOG_BYTES", "100")
+
+    exit_code = inspect_compile_error()
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert CUT_NOTE in captured.out
+    assert "Log bytes used: 100 of 100" in captured.err
+
+
+def test_inspect_lines_needs_a_log(model_env, capsys):
+    exit_code = inspect_compile_error("--lines", "1-5")
+
+    assert exit_code == 2
+    assert "--lines needs --log" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("options", [["--lines", "abc"], ["--lines", "5"], ["--search", "x", "--lines", "1-5"]])
+def test_inspect_rejects_bad_options(options):
+    with pytest.raises(SystemExit) as exit_info:
+        inspect_compile_error("--log", "1", *options)
+
+    assert exit_info.value.code == 2
+
+
+def test_inspect_missing_build_fails_clearly(model_env, tmp_path, capsys):
+    exit_code = main(["inspect", "--build", str(tmp_path / "missing")])
+
+    assert exit_code == 1
+    assert "build.json not found" in capsys.readouterr().err
