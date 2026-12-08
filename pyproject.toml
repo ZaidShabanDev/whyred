@@ -6,6 +6,7 @@ license = "MIT"
 authors = [{ name = "Zaid Shaban" }]
 requires-python = ">=3.11"
 dependencies = [
+    "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "strands-agents>=1.68.0",
 ]

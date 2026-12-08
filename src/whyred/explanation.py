@@ -1,0 +1,101 @@
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+MAX_EVIDENCE_RANGES = 5
+MAX_LINES_PER_RANGE = 15
+
+Category = Literal[
+    "compile",
+    "test",
+    "dependency",
+    "timeout",
+    "out_of_memory",
+    "configuration",
+    "infrastructure",
+    "other",
+]
+Confidence = Literal["high", "medium", "low"]
+
+
+class EvidenceRange(BaseModel):
+    """A few lines of one log that prove part of the explanation."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    log_id: int = Field(ge=1, description="The log ID from list_failed_jobs.")
+    start_line: int = Field(ge=1, description="First line, numbered as read_log_range shows it.")
+    end_line: int = Field(
+        ge=1, description=f"Last line, included. At most {MAX_LINES_PER_RANGE} lines from start_line."
+    )
+    shows: str = Field(
+        min_length=1,
+        max_length=200,
+        description="What these lines prove, in one short sentence, e.g. 'the compiler cannot find OrderExporter'.",
+    )
+
+    @model_validator(mode="after")
+    def _check_range(self) -> Self:
+        if self.end_line < self.start_line:
+            raise ValueError(f"end_line ({self.end_line}) must not be before start_line ({self.start_line})")
+        if self.end_line - self.start_line + 1 > MAX_LINES_PER_RANGE:
+            raise ValueError(
+                f"an evidence range holds at most {MAX_LINES_PER_RANGE} lines; "
+                "pick only the lines that prove the point, or split it into two ranges"
+            )
+        return self
+
+
+class Explanation(BaseModel):
+    """Your final answer: why the build failed, for the developer who opened the pull request.
+
+    Point to evidence by log ID and line numbers only; the real log lines are added for you.
+    Prefer confidence low with an honest not_sure over a confident guess.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    summary: str = Field(
+        min_length=1,
+        max_length=200,
+        description="One sentence a developer understands at a glance: what broke and why.",
+    )
+    category: Category = Field(description="The kind of failure.")
+    root_cause: str = Field(
+        min_length=1,
+        max_length=800,
+        description="Up to 3 sentences: the line that says why it failed, not the 'exited with code 1' alarm, "
+        "and what led to it.",
+    )
+    evidence: list[EvidenceRange] = Field(
+        max_length=MAX_EVIDENCE_RANGES,
+        description=f"1 to {MAX_EVIDENCE_RANGES} log ranges that prove the root cause, most important first. "
+        "Empty only when confidence is low and nothing in the logs points at a cause.",
+    )
+    suggested_fix: str | None = Field(
+        default=None,
+        max_length=600,
+        description="What to change, as concretely as the evidence allows (file, line, value). "
+        "Leave it out rather than guess.",
+    )
+    confidence: Confidence = Field(
+        description="high: the evidence clearly shows the cause. medium: very likely, with one gap. "
+        "low: not sure."
+    )
+    not_sure: str | None = Field(
+        default=None,
+        max_length=600,
+        description="What is not certain and where a person should look next. Required when confidence is low; "
+        "use it for the gap when confidence is medium.",
+    )
+
+    @model_validator(mode="after")
+    def _check_confidence(self) -> Self:
+        if self.confidence == "low" and not self.not_sure:
+            raise ValueError("confidence is low, so fill not_sure: say what is uncertain and where to look next")
+        if self.confidence != "low" and not self.evidence:
+            raise ValueError(
+                f"confidence {self.confidence} needs at least one evidence range; "
+                "with no evidence, set confidence to low and fill not_sure"
+            )
+        return self
