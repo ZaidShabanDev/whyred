@@ -291,3 +291,51 @@ def test_inspect_missing_build_fails_clearly(model_env, tmp_path, capsys):
 
     assert exit_code == 1
     assert "build.json not found" in capsys.readouterr().err
+
+
+EXPLANATIONS_DIR = Path(__file__).parent / "fixtures" / "explanations"
+
+
+def render_compile_error(explanation: Path) -> int:
+    return main(["render", "--build", str(SCENARIOS_DIR / "compile_error"), "--explanation", str(explanation)])
+
+
+def test_render_prints_the_pull_request_comment(capsys):
+    exit_code = render_compile_error(EXPLANATIONS_DIR / "compile_error_high.json")
+
+    printed = capsys.readouterr().out
+    assert exit_code == 0
+    assert printed.startswith("## Build 20261120.7 failed: compile error\n")
+    assert "**Confidence:** High" in printed
+    assert "44 | 09:02:31 | " in printed
+
+
+def test_render_rejects_an_explanation_that_breaks_the_rules(tmp_path, capsys):
+    explanation = tmp_path / "explanation.json"
+    values = json.loads((EXPLANATIONS_DIR / "timeout_low.json").read_text(encoding="utf-8"))
+    del values["not_sure"]
+    explanation.write_text(json.dumps(values), encoding="utf-8")
+
+    exit_code = render_compile_error(explanation)
+
+    error = capsys.readouterr().err
+    assert exit_code == 1
+    assert "does not match the Explanation model" in error
+    assert "fill not_sure" in error
+
+
+def test_render_rejects_invalid_json(tmp_path, capsys):
+    explanation = tmp_path / "explanation.json"
+    explanation.write_text("{not json", encoding="utf-8")
+
+    exit_code = render_compile_error(explanation)
+
+    assert exit_code == 1
+    assert "does not match the Explanation model" in capsys.readouterr().err
+
+
+def test_render_missing_explanation_fails_clearly(tmp_path, capsys):
+    exit_code = render_compile_error(tmp_path / "missing.json")
+
+    assert exit_code == 1
+    assert "is not a file" in capsys.readouterr().err

@@ -4,15 +4,18 @@ from datetime import timedelta
 from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
+from pydantic import ValidationError
 
 from whyred import __version__
 from whyred.budget import LogBudget
 from whyred.build import BuildLoadError, load_build_folder
 from whyred.config import Settings, SettingsError, load_settings
+from whyred.explanation import Explanation
 from whyred.log_tools import MAX_LINES_PER_READ, LogTools
 from whyred.logs import ErrorFinding, LogLine, find_first_error, parse_log
 from whyred.models import check_model
 from whyred.redact import RedactionResult, redact
+from whyred.render import render_comment
 
 LOG_SUFFIXES = {".log", ".txt"}
 
@@ -71,6 +74,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--search", metavar="TEXT", help='plain text to find; separate alternatives with |, e.g. "error|warning"'
     )
     lookup.add_argument("--lines", type=_line_range, metavar="START-END", help="lines to read, e.g. 40-60; needs --log")
+
+    render_command = commands.add_parser(
+        "render",
+        help="print the pull request comment for a saved build and an explanation file",
+        description=(
+            "Check an explanation JSON file against the Explanation model, then print the Markdown comment "
+            "whyred would post. Evidence lines come from the saved build, redacted."
+        ),
+    )
+    render_command.add_argument("--build", type=Path, required=True, help="a saved build folder with build.json")
+    render_command.add_argument(
+        "--explanation", type=Path, required=True, help="a JSON file shaped like the Explanation model"
+    )
     return parser
 
 
@@ -94,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_redact(args.path, args.output)
     if args.command == "inspect":
         return run_inspect(args.build, args.log, args.search, args.lines)
+    if args.command == "render":
+        return run_render(args.build, args.explanation)
 
     parser.print_help()
     return 0
@@ -196,6 +214,22 @@ def run_inspect(build_dir: Path, log_id: int | None, search: str | None, line_ra
 
     _write_stdout(output + "\n")
     print(f"Log bytes used: {budget.used} of {budget.max_bytes}", file=sys.stderr)
+    return 0
+
+
+def run_render(build_dir: Path, explanation_file: Path) -> int:
+    if not explanation_file.is_file():
+        return _fail("render", f"{explanation_file} is not a file", exit_code=1)
+    try:
+        build = load_build_folder(build_dir)
+    except BuildLoadError as error:
+        return _fail("render", str(error), exit_code=1)
+    try:
+        explanation = Explanation.model_validate_json(explanation_file.read_text(encoding="utf-8-sig"))
+    except ValidationError as error:
+        return _fail("render", f"{explanation_file} does not match the Explanation model:\n{error}", exit_code=1)
+
+    _write_stdout(render_comment(explanation, build))
     return 0
 
 

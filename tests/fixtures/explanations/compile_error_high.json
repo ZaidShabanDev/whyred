@@ -1,0 +1,11 @@
+{
+  "summary": "The PR renamed `OrderExporter` to `OrderExportService`, but `OrderController.cs` still uses the old name.",
+  "category": "compile",
+  "root_cause": "The C# compiler stops at `OrderController.cs` line 29 because the type `OrderExporter` no longer exists. The `Process 'msbuild.exe' exited with code '1'` error at the end is only the result of this compile error.",
+  "evidence": [
+    {"log_id": 5, "start_line": 44, "end_line": 45, "shows": "the compiler cannot find the type OrderExporter in OrderController.cs line 29"},
+    {"log_id": 5, "start_line": 70, "end_line": 70, "shows": "msbuild failed only because of that compile error"}
+  ],
+  "suggested_fix": "In `Contoso.Web/Controllers/OrderController.cs` line 29, change `new OrderExporter(_db)` to `new OrderExportService(_db)`.",
+  "confidence": "high"
+}
