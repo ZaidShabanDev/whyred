@@ -1,0 +1,17 @@
+2026-11-20T09:02:19.5400000Z ##[section]Starting: Replace tokens in Web.config
+2026-11-20T09:02:19.5410000Z ==============================================================================
+2026-11-20T09:02:19.5410000Z Task         : PowerShell
+2026-11-20T09:02:19.5410000Z Description  : Run a PowerShell script on Linux, macOS, or Windows
+2026-11-20T09:02:19.5410000Z Version      : 2.237.5
+2026-11-20T09:02:19.5410000Z Author       : Microsoft Corporation
+2026-11-20T09:02:19.5410000Z Help         : https://docs.microsoft.com/azure/devops/pipelines/tasks/utility/powershell
+2026-11-20T09:02:19.5410000Z ==============================================================================
+2026-11-20T09:02:19.7700000Z Generating script.
+2026-11-20T09:02:19.7900000Z ========================== Starting Command Output ===========================
+2026-11-20T09:02:19.8100000Z "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command ". 'C:\agent\_work\_temp\a2c94e17-3b5d-4f60-8e1a-7d9c2b4f6e08.ps1'"
+2026-11-20T09:02:20.4400000Z Replacing tokens in C:\agent\_work\1\s\Contoso.Web\Web.config
+2026-11-20T09:02:20.4600000Z   #{AppEnvironment}# => Test
+2026-11-20T09:02:20.4600000Z   #{ConnectionStrings.Default}# => Data Source=SQLTEST01;Initial Catalog=Contoso;User ID=contoso_app;Password=Fake-Passw0rd!2026;MultipleActiveResultSets=True
+2026-11-20T09:02:20.4700000Z   #{Smtp.Host}# => smtp.contoso.local
+2026-11-20T09:02:20.4800000Z Replaced 3 token(s) in 1 file(s).
+2026-11-20T09:02:20.5300000Z ##[section]Finishing: Replace tokens in Web.config

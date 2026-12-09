@@ -43,6 +43,18 @@ def test_used_up_budget_returns_the_stop_message_instead_of_raising():
     assert budget.used == 10
 
 
+def test_take_returns_the_text_and_the_note_apart():
+    budget = LogBudget(15)
+
+    assert budget.take("line one\n") == ("line one\n", None)
+    assert budget.take("0123456789") == ("012345", CUT_NOTE)
+    assert budget.take("more") == ("", STOP_MESSAGE)
+
+
+def test_take_cuts_at_a_line_end():
+    assert LogBudget(15).take("line one\nline two\nline three\n") == ("line one", CUT_NOTE)
+
+
 def test_notes_tell_the_agent_to_answer_now():
     assert "answer now" in CUT_NOTE
     assert "answer now" in STOP_MESSAGE

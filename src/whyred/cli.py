@@ -7,6 +7,7 @@ from dotenv import find_dotenv, load_dotenv
 from pydantic import ValidationError
 
 from whyred import __version__
+from whyred.agent import Investigation, investigate
 from whyred.budget import LogBudget
 from whyred.build import BuildLoadError, load_build_folder
 from whyred.config import Settings, SettingsError, load_settings
@@ -14,6 +15,7 @@ from whyred.explanation import Explanation
 from whyred.log_tools import MAX_LINES_PER_READ, LogTools
 from whyred.logs import ErrorFinding, LogLine, find_first_error, parse_log
 from whyred.models import check_model
+from whyred.prompts import new_data_tag
 from whyred.redact import RedactionResult, redact
 from whyred.render import render_comment
 
@@ -34,10 +36,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     explain_command = commands.add_parser(
         "explain",
-        help="point at the line that explains why a task log failed (no AI yet)",
-        description="Redact the log, then print its most specific error line with the lines around it.",
+        help="explain why a build failed (--build, with AI) or point at a log's error line (--log, no AI)",
+        description=(
+            "--build: the AI agent investigates a saved build folder and prints the pull request comment; "
+            "run details go to stderr. --log: no AI; print one log's most specific error line with the lines "
+            "around it. Both redact secrets first."
+        ),
     )
-    explain_command.add_argument("--log", type=Path, required=True, help="one task log file")
+    source = explain_command.add_mutually_exclusive_group(required=True)
+    source.add_argument("--build", type=Path, help="a saved build folder with build.json (uses the AI model)")
+    source.add_argument("--log", type=Path, help="one task log file (no AI)")
 
     commands.add_parser(
         "check-model",
@@ -103,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "explain":
-        return run_explain(args.log)
+        return run_explain(args.log) if args.log else run_investigation(args.build)
     if args.command == "check-model":
         return run_check_model()
     if args.command == "redact":
@@ -127,6 +135,29 @@ def run_explain(log: Path) -> int:
         _write_stdout(f"{log.name}: no error line found.\n")
     else:
         _write_stdout(_format_finding(log.name, finding, lines))
+    return 0
+
+
+def run_investigation(build_dir: Path) -> int:
+    _load_env_file()
+    try:
+        settings = load_settings()
+    except SettingsError as error:
+        return _fail("explain", str(error))
+    try:
+        build = load_build_folder(build_dir)
+    except BuildLoadError as error:
+        return _fail("explain", str(error), exit_code=1)
+
+    try:
+        investigation = investigate(build, settings)
+    except Exception as error:
+        # Any provider error (no credentials, no model access, throttling) must end in a readable message.
+        message = f"{type(error).__name__}: {error}\n{_model_hint(settings)}"
+        return _fail("explain", message, exit_code=1)
+
+    _write_stdout(render_comment(investigation.explanation, build))
+    print(_describe_investigation(investigation, settings), file=sys.stderr)
     return 0
 
 
@@ -203,7 +234,7 @@ def run_inspect(build_dir: Path, log_id: int | None, search: str | None, line_ra
         return _fail("inspect", str(error), exit_code=1)
 
     budget = LogBudget(settings.max_log_bytes)
-    tools = LogTools(build, budget)
+    tools = LogTools(build, budget, new_data_tag())
     if search is not None:
         output = tools.search_log(search, log_id)
     elif log_id is not None:
@@ -231,6 +262,25 @@ def run_render(build_dir: Path, explanation_file: Path) -> int:
 
     _write_stdout(render_comment(explanation, build))
     return 0
+
+
+def _describe_investigation(investigation: Investigation, settings: Settings) -> str:
+    rule = "-" * 72
+    answer = "AI" if investigation.answered_by_ai else "no-AI fallback (the agent stopped without an answer)"
+    refused = f", {investigation.tool_calls_refused} refused" if investigation.tool_calls_refused else ""
+    return "\n".join(
+        [
+            rule,
+            f"Answer     {answer}",
+            f"Stopped    {investigation.stop_reason}",
+            f"Tool calls {investigation.tool_calls} of {settings.max_tool_calls}{refused}",
+            f"Log bytes  {investigation.log_bytes} of {settings.max_log_bytes}",
+            f"Tokens     {investigation.input_tokens} in, {investigation.output_tokens} out "
+            f"(limit {settings.max_total_tokens} in total)",
+            f"Time       {investigation.seconds:.1f} s of {settings.timeout_seconds} s",
+            rule,
+        ]
+    )
 
 
 def _line_range(text: str) -> tuple[int, int]:

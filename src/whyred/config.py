@@ -12,6 +12,7 @@ DEFAULT_MODEL_IDS: dict[str, str] = {
 DEFAULT_MAX_TOOL_CALLS = 20
 DEFAULT_MAX_LOG_BYTES = 200_000
 DEFAULT_TIMEOUT_SECONDS = 180
+DEFAULT_MAX_TOTAL_TOKENS = 300_000
 
 
 class SettingsError(ValueError):
@@ -27,6 +28,7 @@ class Settings:
     max_tool_calls: int
     max_log_bytes: int
     timeout_seconds: int
+    max_total_tokens: int
 
 
 def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
@@ -50,6 +52,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         max_tool_calls=_positive_int(env, "WHYRED_MAX_TOOL_CALLS", DEFAULT_MAX_TOOL_CALLS),
         max_log_bytes=_positive_int(env, "WHYRED_MAX_LOG_BYTES", DEFAULT_MAX_LOG_BYTES),
         timeout_seconds=_positive_int(env, "WHYRED_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS),
+        max_total_tokens=_positive_int(env, "WHYRED_MAX_TOTAL_TOKENS", DEFAULT_MAX_TOTAL_TOKENS),
     )
 
 

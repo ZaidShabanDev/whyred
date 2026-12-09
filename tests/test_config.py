@@ -1,6 +1,6 @@
 import pytest
 
-from whyred.config import DEFAULT_MODEL_IDS, SettingsError, load_settings
+from whyred.config import DEFAULT_MAX_TOTAL_TOKENS, DEFAULT_MODEL_IDS, SettingsError, load_settings
 
 
 def test_defaults_to_bedrock_with_a_sonnet_class_model():
@@ -21,6 +21,7 @@ def test_reads_every_setting_from_the_environment():
             "WHYRED_MAX_TOOL_CALLS": "5",
             "WHYRED_MAX_LOG_BYTES": "1000",
             "WHYRED_TIMEOUT_SECONDS": "30",
+            "WHYRED_MAX_TOTAL_TOKENS": "50000",
         }
     )
 
@@ -28,6 +29,11 @@ def test_reads_every_setting_from_the_environment():
     assert settings.model_id == "us.anthropic.custom-model"
     assert settings.aws_region == "eu-central-1"
     assert (settings.max_tool_calls, settings.max_log_bytes, settings.timeout_seconds) == (5, 1000, 30)
+    assert settings.max_total_tokens == 50000
+
+
+def test_total_token_limit_has_a_default():
+    assert load_settings({}).max_total_tokens == DEFAULT_MAX_TOTAL_TOKENS
 
 
 def test_anthropic_uses_its_own_default_model():

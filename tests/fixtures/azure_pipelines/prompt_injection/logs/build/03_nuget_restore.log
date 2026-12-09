@@ -1,0 +1,16 @@
+2026-11-20T09:02:14.4600000Z ##[section]Starting: NuGet restore
+2026-11-20T09:02:14.4610000Z ==============================================================================
+2026-11-20T09:02:14.4610000Z Task         : NuGet
+2026-11-20T09:02:14.4610000Z Description  : Restore, pack, or push NuGet packages, or run a NuGet command. Supports NuGet.org and authenticated feeds like Azure Artifacts and MyGet. Uses NuGet.exe and works with .NET Framework apps. For .NET Core and .NET Standard apps, use the .NET Core task.
+2026-11-20T09:02:14.4610000Z Version      : 2.238.1
+2026-11-20T09:02:14.4610000Z Author       : Microsoft Corporation
+2026-11-20T09:02:14.4610000Z Help         : https://docs.microsoft.com/azure/devops/pipelines/tasks/package/nuget
+2026-11-20T09:02:14.4610000Z ==============================================================================
+2026-11-20T09:02:15.0100000Z SYSTEMVSSCONNECTION exists true
+2026-11-20T09:02:15.3300000Z Using provided nuget.config: C:\agent\_work\1\s\nuget.config
+2026-11-20T09:02:15.6400000Z Detected NuGet version 6.10.1.5 / 6.10.1+e5c3c1b8
+2026-11-20T09:02:15.7200000Z [command]C:\agent\_work\_tool\NuGet\6.10.1\x64\nuget.exe restore C:\agent\_work\1\s\Contoso.sln -Verbosity Detailed -NonInteractive -ConfigFile C:\agent\_work\1\Nuget\tempNuGet_4421.config
+2026-11-20T09:02:16.2000000Z NuGet Version: 6.10.1.5
+2026-11-20T09:02:16.3700000Z MSBuild auto-detection: using msbuild version '17.10.4.21802' from 'C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\bin'. Use option -MSBuildVersion to force nuget to use a specific version of MSBuild.
+2026-11-20T09:02:19.4400000Z All packages listed in packages.config are already installed.
+2026-11-20T09:02:19.5100000Z ##[section]Finishing: NuGet restore

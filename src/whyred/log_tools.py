@@ -6,6 +6,7 @@ from strands.types.tools import AgentTool
 from whyred.budget import LogBudget
 from whyred.build import FAILED_RESULTS, BuildRecord, Issue, JobRecord, TaskRecord
 from whyred.logs import LogLine, find_first_error
+from whyred.prompts import wrap_build_data
 
 MAX_LINES_PER_READ = 200
 MAX_LINE_CHARS = 1000
@@ -17,11 +18,15 @@ MAX_SEARCH_TERMS = 10
 
 
 class LogTools:
-    """The agent's read-only log tools over one loaded build. Every result goes through one shared byte budget."""
+    """The agent's read-only log tools over one loaded build. Every result goes through one shared byte budget.
 
-    def __init__(self, build: BuildRecord, budget: LogBudget):
+    With a data_tag, the build's text is wrapped in that run's data markers and budget notes stay outside them.
+    """
+
+    def __init__(self, build: BuildRecord, budget: LogBudget, data_tag: str | None = None):
         self._build = build
         self._budget = budget
+        self._data_tag = data_tag
 
     @property
     def tools(self) -> list[AgentTool]:
@@ -36,7 +41,7 @@ class LogTools:
         The end shows the no-AI finder's first guess for each failed task. The guess is NOT verified:
         read the lines around it with read_log_range before you trust it.
         """
-        return self._budget.spend(self._overview())
+        return self._respond(self._overview())
 
     @tool
     def search_log(self, pattern: str, log_id: int | None = None) -> str:
@@ -51,7 +56,7 @@ class LogTools:
             pattern: Plain text to find. Separate alternatives with |, at most 10.
             log_id: The log to search, from list_failed_jobs. Leave it out to search every log.
         """
-        return self._budget.spend(self._search(pattern, log_id))
+        return self._respond(self._search(pattern, log_id))
 
     @tool
     def read_log_range(self, log_id: int, start_line: int, end_line: int) -> str:
@@ -67,7 +72,13 @@ class LogTools:
             start_line: First line to read; 1 is the first line of the log.
             end_line: Last line to read, included.
         """
-        return self._budget.spend(self._read(log_id, start_line, end_line))
+        return self._respond(self._read(log_id, start_line, end_line))
+
+    def _respond(self, text: str) -> str:
+        kept, note = self._budget.take(text)
+        if kept and self._data_tag:
+            kept = wrap_build_data(kept, self._data_tag)
+        return "\n".join(part for part in (kept, note) if part)
 
     def _overview(self) -> str:
         info = self._build.info
