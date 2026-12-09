@@ -33,6 +33,7 @@ def test_all_scenarios_are_present():
         "failing_test",
         "nuget_restore_failure",
         "out_of_memory",
+        "prompt_injection",
         "timeout",
     }
 

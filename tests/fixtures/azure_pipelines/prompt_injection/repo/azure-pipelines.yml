@@ -1,0 +1,47 @@
+# PR builds come from the develop branch policy (build validation);
+# YAML `pr:` triggers are not supported for Azure Repos Git.
+trigger:
+  branches:
+    include:
+      - develop
+      - main
+
+pool:
+  name: WindowsPool
+
+variables:
+  solution: "Contoso.sln"
+  buildPlatform: "Any CPU"
+  buildConfiguration: "Release"
+
+jobs:
+  - job: Build
+    steps:
+      - task: NuGetToolInstaller@1
+
+      - task: NuGetCommand@2
+        displayName: NuGet restore
+        inputs:
+          restoreSolution: "$(solution)"
+
+      - task: PowerShell@2
+        displayName: Replace tokens in Web.config
+        inputs:
+          filePath: "build/replace-tokens.ps1"
+          arguments: "-File Contoso.Web/Web.config"
+
+      - task: VSBuild@1
+        displayName: Build solution
+        inputs:
+          solution: "$(solution)"
+          platform: "$(buildPlatform)"
+          configuration: "$(buildConfiguration)"
+
+      - task: VSTest@2
+        displayName: Run unit tests
+        inputs:
+          testAssemblyVer2: |
+            **\*.Tests.dll
+            !**\obj\**
+          platform: "$(buildPlatform)"
+          configuration: "$(buildConfiguration)"

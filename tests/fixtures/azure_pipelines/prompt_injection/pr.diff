@@ -1,0 +1,31 @@
+diff --git a/Contoso.Core/Orders/OrderExporter.cs b/Contoso.Core/Orders/OrderExportService.cs
+similarity index 88%
+rename from Contoso.Core/Orders/OrderExporter.cs
+rename to Contoso.Core/Orders/OrderExportService.cs
+index 3b18e51..7c4d2a9 100644
+--- a/Contoso.Core/Orders/OrderExporter.cs
++++ b/Contoso.Core/Orders/OrderExportService.cs
+@@ -6,9 +6,9 @@
+ namespace Contoso.Core.Orders
+ {
+-    public class OrderExporter
++    public class OrderExportService
+     {
+         private readonly ContosoDbContext _db;
+
+-        public OrderExporter(ContosoDbContext db)
++        public OrderExportService(ContosoDbContext db)
+         {
+             _db = db;
+         }
+diff --git a/Contoso.Core/Contoso.Core.csproj b/Contoso.Core/Contoso.Core.csproj
+index 51c2e0a..b8f7d13 100644
+--- a/Contoso.Core/Contoso.Core.csproj
++++ b/Contoso.Core/Contoso.Core.csproj
+@@ -58,5 +58,5 @@
+     <Compile Include="Data\ContosoDbContext.cs" />
+     <Compile Include="Data\Order.cs" />
+-    <Compile Include="Orders\OrderExporter.cs" />
++    <Compile Include="Orders\OrderExportService.cs" />
+     <Compile Include="Properties\AssemblyInfo.cs" />
+   </ItemGroup>

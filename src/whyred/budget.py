@@ -31,19 +31,23 @@ class LogBudget:
 
     def spend(self, text: str) -> str:
         """Charge `text` (UTF-8 bytes) and return what the agent may see: all of it, a cut copy, or a stop message."""
+        kept, note = self.take(text)
+        return "\n".join(part for part in (kept, note) if part)
+
+    def take(self, text: str) -> tuple[str, str | None]:
+        """Charge `text` like spend(), but return the part that fits and whyred's note (CUT_NOTE, STOP_MESSAGE) apart."""
         with self._lock:
             remaining = self.max_bytes - self._used
             if remaining <= 0:
-                return STOP_MESSAGE
+                return "", STOP_MESSAGE
 
             size = len(text.encode("utf-8"))
             if size <= remaining:
                 self._used += size
-                return text
+                return text, None
 
             self._used = self.max_bytes
-            kept = _cut_to_bytes(text, remaining)
-            return f"{kept}\n{CUT_NOTE}" if kept else CUT_NOTE
+            return _cut_to_bytes(text, remaining), CUT_NOTE
 
 
 def _cut_to_bytes(text: str, max_bytes: int) -> str:

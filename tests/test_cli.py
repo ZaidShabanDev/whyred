@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -6,8 +7,10 @@ from pathlib import Path
 import pytest
 
 from whyred import __version__
+from whyred.agent import Investigation
 from whyred.budget import CUT_NOTE
 from whyred.cli import main
+from whyred.explanation import Explanation
 from whyred.models import ModelCheck
 
 SCENARIOS_DIR = Path(__file__).parent / "fixtures" / "azure_pipelines"
@@ -164,6 +167,7 @@ def model_env(monkeypatch):
         "WHYRED_MAX_TOOL_CALLS",
         "WHYRED_MAX_LOG_BYTES",
         "WHYRED_TIMEOUT_SECONDS",
+        "WHYRED_MAX_TOTAL_TOKENS",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AWS_REGION", "eu-central-1")
@@ -250,14 +254,23 @@ def test_inspect_reads_a_line_range(model_env, capsys):
     exit_code = inspect_compile_error("--log", "5", "--lines", "44-45")
 
     assert exit_code == 0
-    assert capsys.readouterr().out.splitlines()[0] == "log 5 (Build solution, job Build), lines 44-45 of 71:"
+    assert capsys.readouterr().out.splitlines()[1] == "log 5 (Build solution, job Build), lines 44-45 of 71:"
 
 
 def test_inspect_log_alone_reads_from_the_first_line(model_env, capsys):
     exit_code = inspect_compile_error("--log", "5")
 
     assert exit_code == 0
-    assert capsys.readouterr().out.splitlines()[0] == "log 5 (Build solution, job Build), lines 1-71 of 71:"
+    assert capsys.readouterr().out.splitlines()[1] == "log 5 (Build solution, job Build), lines 1-71 of 71:"
+
+
+def test_inspect_shows_the_data_markers_the_agent_sees(model_env, capsys):
+    exit_code = inspect_compile_error("--log", "5", "--lines", "44-45")
+
+    lines = capsys.readouterr().out.splitlines()
+    assert exit_code == 0
+    assert re.fullmatch(r"<build-data-[0-9a-f]{16}>", lines[0])
+    assert lines[-1] == "</" + lines[0][1:]
 
 
 def test_inspect_uses_the_byte_budget_from_settings(model_env, capsys):
@@ -339,3 +352,90 @@ def test_render_missing_explanation_fails_clearly(tmp_path, capsys):
 
     assert exit_code == 1
     assert "is not a file" in capsys.readouterr().err
+
+
+def sample_investigation(**changes) -> Investigation:
+    explanation = Explanation.model_validate_json(
+        (EXPLANATIONS_DIR / "compile_error_high.json").read_text(encoding="utf-8")
+    )
+    values = {
+        "explanation": explanation,
+        "answered_by_ai": True,
+        "stop_reason": "end_turn",
+        "tool_calls": 3,
+        "tool_calls_refused": 0,
+        "log_bytes": 4321,
+        "input_tokens": 12000,
+        "output_tokens": 800,
+        "seconds": 21.37,
+    }
+    values.update(changes)
+    return Investigation(**values)
+
+
+def explain_compile_error() -> int:
+    return main(["explain", "--build", str(SCENARIOS_DIR / "compile_error")])
+
+
+def test_explain_build_prints_the_comment_and_run_details(model_env, capsys):
+    seen = {}
+
+    def fake_investigate(build, settings):
+        seen["build"] = build
+        return sample_investigation()
+
+    model_env.setattr("whyred.cli.investigate", fake_investigate)
+
+    exit_code = explain_compile_error()
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert seen["build"].info.build_number == "20261120.7"
+    assert captured.out.startswith("## Build 20261120.7 failed: compile error\n")
+    assert "Answer     AI" in captured.err
+    assert "Tool calls 3 of 20" in captured.err
+    assert "Log bytes  4321 of 200000" in captured.err
+    assert "Tokens     12000 in, 800 out (limit 300000 in total)" in captured.err
+    assert "Time       21.4 s of 180 s" in captured.err
+
+
+def test_explain_build_says_when_the_answer_is_the_fallback(model_env, capsys):
+    investigation = sample_investigation(answered_by_ai=False, stop_reason="cancelled", tool_calls_refused=2)
+    model_env.setattr("whyred.cli.investigate", lambda build, settings: investigation)
+
+    exit_code = explain_compile_error()
+
+    error = capsys.readouterr().err
+    assert exit_code == 0
+    assert "Answer     no-AI fallback" in error
+    assert "Stopped    cancelled" in error
+    assert "Tool calls 3 of 20, 2 refused" in error
+
+
+def test_explain_build_explains_provider_errors(model_env, capsys):
+    def fail(build, settings):
+        raise RuntimeError("Unable to locate credentials")
+
+    model_env.setattr("whyred.cli.investigate", fail)
+
+    exit_code = explain_compile_error()
+
+    error = capsys.readouterr().err
+    assert exit_code == 1
+    assert "RuntimeError: Unable to locate credentials" in error
+    assert "aws login" in error
+
+
+def test_explain_build_missing_folder_fails_clearly(model_env, tmp_path, capsys):
+    exit_code = main(["explain", "--build", str(tmp_path / "missing")])
+
+    assert exit_code == 1
+    assert "build.json not found" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("options", [[], ["--log", "a.log", "--build", "folder"]])
+def test_explain_needs_exactly_one_of_log_or_build(options):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["explain", *options])
+
+    assert exit_info.value.code == 2
