@@ -18,6 +18,7 @@ from whyred.models import check_model
 from whyred.prompts import new_data_tag
 from whyred.redact import RedactionResult, redact
 from whyred.render import render_comment
+from whyred.repo_tools import RepoTools
 
 LOG_SUFFIXES = {".log", ".txt"}
 
@@ -46,6 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
     source = explain_command.add_mutually_exclusive_group(required=True)
     source.add_argument("--build", type=Path, help="a saved build folder with build.json (uses the AI model)")
     source.add_argument("--log", type=Path, help="one task log file (no AI)")
+    explain_command.add_argument(
+        "--diff", type=Path, help="the pull request as a unified diff file; replaces build.json's 'diff' (--build only)"
+    )
+    explain_command.add_argument(
+        "--repo-dir", type=Path, help="the repository folder; replaces build.json's 'repo' (--build only)"
+    )
 
     commands.add_parser(
         "check-model",
@@ -68,20 +75,28 @@ def build_parser() -> argparse.ArgumentParser:
 
     inspect_command = commands.add_parser(
         "inspect",
-        help="show what the agent's log tools return for a saved build",
+        help="show what the agent's tools return for a saved build",
         description=(
-            "Load a saved build folder (build.json and its logs, redacted) and print one log tool's result "
-            "exactly as the agent sees it. Only --build: list_failed_jobs. --search: search_log. "
-            "--log with --lines (or --log alone): read_log_range. Bytes used go to stderr."
+            "Load a saved build folder (build.json, its logs, diff and repository, redacted) and print one tool's "
+            "result exactly as the agent sees it. Only --build: list_failed_jobs. --search: search_log. "
+            "--log with --lines (or --log alone): read_log_range. --diff [PATH]: get_pr_diff. "
+            "--file PATH with --lines (or alone): read_repo_file. Bytes used go to stderr."
         ),
     )
     inspect_command.add_argument("--build", type=Path, required=True, help="a saved build folder with build.json")
-    inspect_command.add_argument("--log", type=int, metavar="ID", help="a log ID from the job list")
+    target = inspect_command.add_mutually_exclusive_group()
+    target.add_argument("--log", type=int, metavar="ID", help="a log ID from the job list")
+    target.add_argument("--file", metavar="PATH", help="a repository file, e.g. src/App/Program.cs")
     lookup = inspect_command.add_mutually_exclusive_group()
     lookup.add_argument(
         "--search", metavar="TEXT", help='plain text to find; separate alternatives with |, e.g. "error|warning"'
     )
-    lookup.add_argument("--lines", type=_line_range, metavar="START-END", help="lines to read, e.g. 40-60; needs --log")
+    lookup.add_argument(
+        "--lines", type=_line_range, metavar="START-END", help="lines to read, e.g. 40-60; needs --log or --file"
+    )
+    lookup.add_argument(
+        "--diff", nargs="?", const="", metavar="PATH", help="the pull request's changed files, or one file's changes"
+    )
 
     render_command = commands.add_parser(
         "render",
@@ -111,13 +126,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "explain":
-        return run_explain(args.log) if args.log else run_investigation(args.build)
+        if args.log and (args.diff or args.repo_dir):
+            return _fail("explain", "--diff and --repo-dir work with --build only")
+        return run_explain(args.log) if args.log else run_investigation(args.build, args.diff, args.repo_dir)
     if args.command == "check-model":
         return run_check_model()
     if args.command == "redact":
         return run_redact(args.path, args.output)
     if args.command == "inspect":
-        return run_inspect(args.build, args.log, args.search, args.lines)
+        return run_inspect(args.build, args.log, args.search, args.lines, args.diff, args.file)
     if args.command == "render":
         return run_render(args.build, args.explanation)
 
@@ -138,14 +155,14 @@ def run_explain(log: Path) -> int:
     return 0
 
 
-def run_investigation(build_dir: Path) -> int:
+def run_investigation(build_dir: Path, diff: Path | None = None, repo_dir: Path | None = None) -> int:
     _load_env_file()
     try:
         settings = load_settings()
     except SettingsError as error:
         return _fail("explain", str(error))
     try:
-        build = load_build_folder(build_dir)
+        build = load_build_folder(build_dir, diff=diff, repo_dir=repo_dir)
     except BuildLoadError as error:
         return _fail("explain", str(error), exit_code=1)
 
@@ -219,9 +236,20 @@ def run_redact(source: Path, output: Path | None) -> int:
     return 0
 
 
-def run_inspect(build_dir: Path, log_id: int | None, search: str | None, line_range: tuple[int, int] | None) -> int:
-    if line_range is not None and log_id is None:
-        return _fail("inspect", "--lines needs --log ID")
+def run_inspect(
+    build_dir: Path,
+    log_id: int | None,
+    search: str | None,
+    line_range: tuple[int, int] | None,
+    diff: str | None = None,
+    file: str | None = None,
+) -> int:
+    if line_range is not None and log_id is None and file is None:
+        return _fail("inspect", "--lines needs --log ID or --file PATH")
+    if file is not None and search is not None:
+        return _fail("inspect", "--search works on logs; use --log, not --file")
+    if diff is not None and (log_id is not None or file is not None):
+        return _fail("inspect", "--diff takes a path of its own; leave out --log and --file")
 
     _load_env_file()
     try:
@@ -234,11 +262,17 @@ def run_inspect(build_dir: Path, log_id: int | None, search: str | None, line_ra
         return _fail("inspect", str(error), exit_code=1)
 
     budget = LogBudget(settings.max_log_bytes)
-    tools = LogTools(build, budget, new_data_tag())
-    if search is not None:
+    data_tag = new_data_tag()
+    tools = LogTools(build, budget, data_tag)
+    repo_tools = RepoTools(build, budget, data_tag)
+    start, end = line_range or (1, MAX_LINES_PER_READ)
+    if diff is not None:
+        output = repo_tools.get_pr_diff(diff or None)
+    elif file is not None:
+        output = repo_tools.read_repo_file(file, start, end)
+    elif search is not None:
         output = tools.search_log(search, log_id)
     elif log_id is not None:
-        start, end = line_range or (1, MAX_LINES_PER_READ)
         output = tools.read_log_range(log_id, start, end)
     else:
         output = tools.list_failed_jobs()
@@ -267,12 +301,14 @@ def run_render(build_dir: Path, explanation_file: Path) -> int:
 def _describe_investigation(investigation: Investigation, settings: Settings) -> str:
     rule = "-" * 72
     answer = "AI" if investigation.answered_by_ai else "no-AI fallback (the agent stopped without an answer)"
+    # Strands reports "tool_use" when the answer tool ends the run.
+    stopped = "answered" if investigation.answered_by_ai else investigation.stop_reason
     refused = f", {investigation.tool_calls_refused} refused" if investigation.tool_calls_refused else ""
     return "\n".join(
         [
             rule,
             f"Answer     {answer}",
-            f"Stopped    {investigation.stop_reason}",
+            f"Stopped    {stopped}",
             f"Tool calls {investigation.tool_calls} of {settings.max_tool_calls}{refused}",
             f"Log bytes  {investigation.log_bytes} of {settings.max_log_bytes}",
             f"Tokens     {investigation.input_tokens} in, {investigation.output_tokens} out "

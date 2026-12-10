@@ -12,12 +12,14 @@ from strands.types.exceptions import MaxTokensReachedException, StructuredOutput
 from whyred.budget import LogBudget
 from whyred.build import FAILED_RESULTS, BuildRecord
 from whyred.config import Settings
-from whyred.explanation import EvidenceRange
+from whyred.explanation import CodeRange, EvidenceRange
 from whyred.explanation import Explanation as BaseExplanation
 from whyred.log_tools import LogTools
 from whyred.logs import find_first_error
 from whyred.models import build_model
 from whyred.prompts import TASK_PROMPT, new_data_tag, system_prompt
+from whyred.repo_tools import RepoTools
+from whyred.sources import SourceFileError, read_source_file
 
 # Turns left after the tool limit: one to answer, two for Strands' structured output retries.
 EXTRA_TURNS = 3
@@ -74,7 +76,7 @@ def investigate(build: BuildRecord, settings: Settings, create_agent: Callable[.
     agent = create_agent(
         model=build_model(settings),
         system_prompt=system_prompt(data_tag),
-        tools=LogTools(build, budget, data_tag).tools,
+        tools=LogTools(build, budget, data_tag).tools + RepoTools(build, budget, data_tag).tools,
         hooks=[tool_limit],
         callback_handler=None,
     )
@@ -125,9 +127,9 @@ def investigate(build: BuildRecord, settings: Settings, create_agent: Callable[.
 
 
 def explanation_model_for(build: BuildRecord) -> type[BaseExplanation]:
-    """The Explanation schema plus a check that every evidence range exists in this build's logs.
+    """The Explanation schema plus a check that every evidence range exists in this build's logs and repository.
 
-    Strands sends a failed check back to the model, so it fixes a wrong log ID or line itself.
+    Strands sends a failed check back to the model, so it fixes a wrong log ID, path or line itself.
     """
     line_counts = {task.log.log_id: len(task.log.lines) for _, task in build.tasks_with_logs()}
 
@@ -138,6 +140,7 @@ def explanation_model_for(build: BuildRecord) -> type[BaseExplanation]:
         @model_validator(mode="after")
         def _check_evidence_exists(self) -> Self:
             problems = [problem for item in self.evidence if (problem := _evidence_problem(item, line_counts))]
+            problems += [problem for item in self.code_evidence if (problem := _code_problem(item, build))]
             if problems:
                 raise ValueError("; ".join(problems))
             return self
@@ -166,6 +169,7 @@ def fallback_explanation(build: BuildRecord, why_stopped: str) -> BaseExplanatio
                     shows=f"the no-AI finder's guess: {finding.title}",
                 )
             ],
+            code_evidence=[],
             confidence="low",
             not_sure="This line was found without AI and nobody checked it. Read the lines around it in the build log.",
         )
@@ -174,6 +178,7 @@ def fallback_explanation(build: BuildRecord, why_stopped: str) -> BaseExplanatio
         category="other",
         root_cause=f"{stopped} The no-AI finder found no error line in the failed tasks.",
         evidence=[],
+        code_evidence=[],
         confidence="low",
         not_sure="Nothing was checked. Open the logs of the failed tasks and start at the first error.",
     )
@@ -188,6 +193,19 @@ def _evidence_problem(item: EvidenceRange, line_counts: dict[int, int]) -> str |
         return (
             f"evidence lines {item.start_line}-{item.end_line} are outside log {item.log_id}, "
             f"which has lines 1-{line_count}"
+        )
+    return None
+
+
+def _code_problem(item: CodeRange, build: BuildRecord) -> str | None:
+    try:
+        source = read_source_file(build.sources, item.path)
+    except SourceFileError as error:
+        return f"code_evidence path {item.path!r}: {error}"
+    if item.end_line > len(source.lines):
+        return (
+            f"code_evidence lines {item.start_line}-{item.end_line} are outside {source.path}, "
+            f"which has lines 1-{len(source.lines)}"
         )
     return None
 

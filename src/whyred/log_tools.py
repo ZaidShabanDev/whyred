@@ -75,10 +75,7 @@ class LogTools:
         return self._respond(self._read(log_id, start_line, end_line))
 
     def _respond(self, text: str) -> str:
-        kept, note = self._budget.take(text)
-        if kept and self._data_tag:
-            kept = wrap_build_data(kept, self._data_tag)
-        return "\n".join(part for part in (kept, note) if part)
+        return tool_result(self._budget, text, self._data_tag)
 
     def _overview(self) -> str:
         info = self._build.info
@@ -88,6 +85,10 @@ class LogTools:
         if info.pull_request_id is not None:
             branch += f", pull request {info.pull_request_id}"
         output = [f"Build {info.build_number} of pipeline {info.pipeline}, reason: {info.reason}", branch]
+        if self._build.changes is not None:
+            output.append(f"Pull request changes: {len(self._build.changes)} file(s); see get_pr_diff")
+        if self._build.pipeline_file:
+            output.append(f"Pipeline file: {self._build.pipeline_file} (read it with read_repo_file)")
 
         for job in self._build.jobs:
             output += ["", f"Job {job.name}: {job.result}"]
@@ -112,7 +113,7 @@ class LogTools:
                 continue
             output += [
                 f"  log {log_id} ({task.name}), line {finding.line.number}: {finding.title} ({finding.reason})",
-                f"    {_shorten(finding.line.text, MAX_SUMMARY_CHARS)}",
+                f"    {shorten(finding.line.text, MAX_SUMMARY_CHARS)}",
             ]
         return output
 
@@ -195,6 +196,14 @@ class LogTools:
         return f"There is no log {log_id}. Log IDs in this build: {known}. See list_failed_jobs."
 
 
+def tool_result(budget: LogBudget, text: str, data_tag: str | None) -> str:
+    """Charge text to the budget; wrap what fits in the run's data markers and add whyred's note outside them."""
+    kept, note = budget.take(text)
+    if kept and data_tag:
+        kept = wrap_build_data(kept, data_tag)
+    return "\n".join(part for part in (kept, note) if part)
+
+
 def _task_line(task: TaskRecord) -> str:
     if task.log is None:
         return f"[no log] {task.name}: {task.result}"
@@ -208,7 +217,7 @@ def _issue_lines(issues: Sequence[Issue], indent: str) -> list[str]:
     for issue_type in types:
         matching = [issue for issue in issues if issue.type == issue_type]
         output += [
-            f"{indent}{issue_type}: {_shorten(issue.message, MAX_SUMMARY_CHARS)}"
+            f"{indent}{issue_type}: {shorten(issue.message, MAX_SUMMARY_CHARS)}"
             for issue in matching[:MAX_ISSUES_PER_TYPE]
         ]
         hidden = len(matching) - MAX_ISSUES_PER_TYPE
@@ -255,10 +264,10 @@ def _lines_with_context(lines: Sequence[LogLine], matched_numbers: list[int]) ->
 def _format_line(line: LogLine, width: int, marked: bool = False) -> str:
     marker = ">" if marked else " "
     clock = f"{line.timestamp:%H:%M:%S}" if line.timestamp else " " * 8
-    return f"{marker} {line.number:>{width}} | {clock} | {_shorten(line.text, MAX_LINE_CHARS)}".rstrip()
+    return f"{marker} {line.number:>{width}} | {clock} | {shorten(line.text, MAX_LINE_CHARS)}".rstrip()
 
 
-def _shorten(text: str, limit: int) -> str:
+def shorten(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     return f"{text[:limit]} [... {len(text) - limit} more characters cut]"

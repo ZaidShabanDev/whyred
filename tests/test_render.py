@@ -5,7 +5,7 @@ import pytest
 
 from whyred.build import load_build_folder
 from whyred.explanation import Explanation
-from whyred.render import MAX_EVIDENCE_LINE_CHARS, render_comment
+from whyred.render import MAX_EVIDENCE_LINE_CHARS, SECTION_LINE, render_comment
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 SCENARIOS_DIR = FIXTURES_DIR / "azure_pipelines"
@@ -48,15 +48,19 @@ def test_high_confidence_comment():
             "",
             "**Confidence:** High",
             "",
+            "-" * 40,
+            "",
             "### Root cause",
             "",
             "The C\\# compiler stops at `OrderController.cs` line 29 because the type `OrderExporter` no longer "
             "exists. The `Process 'msbuild.exe' exited with code '1'` error at the end is only the result of this "
             "compile error.",
             "",
+            "-" * 40,
+            "",
             "### Evidence",
             "",
-            "**Build / Build solution**, lines 44-45: "
+            "**Log: Build / Build solution**, lines 44-45: "
             "the compiler cannot find the type OrderExporter in OrderController.cs line 29",
             "",
             "```text",
@@ -64,11 +68,20 @@ def test_high_confidence_comment():
             f"45 | 09:02:31 | {log_text('compile_error', COMPILE_LOG, 45)}",
             "```",
             "",
-            "**Build / Build solution**, line 70: msbuild failed only because of that compile error",
+            "**Log: Build / Build solution**, line 70: msbuild failed only because of that compile error",
             "",
             "```text",
             f"70 | 09:02:31 | {log_text('compile_error', COMPILE_LOG, 70)}",
             "```",
+            "",
+            "**Code: Contoso.Web/Controllers/OrderController.cs**, line 29: "
+            "the controller still creates the old OrderExporter class",
+            "",
+            "```csharp",
+            "29 |             var exporter = new OrderExporter(_db);",
+            "```",
+            "",
+            "-" * 40,
             "",
             "### Suggested fix",
             "",
@@ -108,7 +121,9 @@ def test_low_confidence_comment_says_it_is_not_sure():
 
 
 def test_low_confidence_without_evidence_has_no_evidence_or_where():
-    comment = render_compile_error(confidence="low", evidence=[], not_sure="Check the build agent.")
+    comment = render_compile_error(
+        confidence="low", evidence=[], code_evidence=[], not_sure="Check the build agent."
+    )
 
     assert "### Evidence" not in comment
     assert "**Where:**" not in comment
@@ -158,7 +173,7 @@ def test_model_text_cannot_start_blocks(root_cause, shown):
 def test_evidence_label_is_escaped_but_the_log_lines_are_not():
     comment = render_compile_error(evidence=[evidence(5, 44, 44, shows="see <b>this</b>")])
 
-    assert "**Build / Build solution**, line 44: see \\<b\\>this\\</b\\>" in comment
+    assert "**Log: Build / Build solution**, line 44: see \\<b\\>this\\</b\\>" in comment
     assert f"44 | 09:02:31 | {log_text('compile_error', COMPILE_LOG, 44)}" in comment
 
 
@@ -169,25 +184,93 @@ def test_where_lists_each_task_once_in_evidence_order():
 
 
 def test_unknown_log_is_reported_without_lines():
-    comment = render_compile_error(evidence=[evidence(99, 44, 45)])
+    comment = render_compile_error(evidence=[evidence(99, 44, 45)], code_evidence=[])
 
-    assert "Log 99, lines 44-45: the error *(this log is not in the build)*" in comment
+    assert "**Log 99**, lines 44-45: the error *(this log is not in the build)*" in comment
     assert "**Where:**" not in comment
     assert "```" not in comment
 
 
 def test_range_past_the_end_of_the_log():
-    comment = render_compile_error(evidence=[evidence(5, 80, 85)])
+    comment = render_compile_error(evidence=[evidence(5, 80, 85)], code_evidence=[])
 
-    assert "**Build / Build solution**, lines 80-85: the error *(the log has only 71 lines)*" in comment
+    assert "**Log: Build / Build solution**, lines 80-85: the error *(the log has only 71 lines)*" in comment
     assert "```" not in comment
 
 
 def test_range_is_cut_at_the_end_of_the_log():
     comment = render_compile_error(evidence=[evidence(5, 70, 80)])
 
-    assert "**Build / Build solution**, lines 70-71: the error" in comment
+    assert "**Log: Build / Build solution**, lines 70-71: the error" in comment
     assert "71 | 09:02:31 | ##[section]Finishing: Build solution\n```" in comment
+
+
+def test_sections_are_separated_by_horizontal_lines():
+    comment = render_sample("failing_test", "failing_test_medium")
+
+    titles = ["### Root cause", "### What is not certain", "### Evidence", "### Suggested fix"]
+    for title in titles:
+        assert f"\n\n{SECTION_LINE}\n\n{title}\n\n" in comment
+    assert comment.count(f"\n{SECTION_LINE}\n") == len(titles)
+
+
+def code(path: str, start_line: int, end_line: int, shows: str = "the code") -> dict:
+    return {"path": path, "start_line": start_line, "end_line": end_line, "shows": shows}
+
+
+def test_code_evidence_shows_the_real_lines_with_the_language():
+    comment = render_compile_error(code_evidence=[code("Contoso.Web\\Controllers\\OrderController.cs", 29, 30)])
+
+    assert "**Code: Contoso.Web/Controllers/OrderController.cs**, lines 29-30: the code" in comment
+    assert "```csharp\n29 |             var exporter = new OrderExporter(_db);\n30 | " in comment
+
+
+def test_code_evidence_after_the_log_evidence():
+    comment = render_compile_error()
+
+    assert comment.index("**Log: ") < comment.index("**Code: ")
+
+
+def test_code_evidence_from_a_log_path_works():
+    comment = render_compile_error(
+        code_evidence=[code("C:\\agent\\_work\\1\\s\\Contoso.Web\\Controllers\\OrderController.cs", 29, 29)]
+    )
+
+    assert "**Code: Contoso.Web/Controllers/OrderController.cs**, line 29" in comment
+
+
+@pytest.mark.parametrize(
+    "path, reason",
+    [
+        ("Contoso.Web/Missing.cs", "does not exist at this commit"),
+        ("../outside.cs", "goes outside the repository"),
+        ("certs/signing.pfx", "does not read key or secret files"),
+    ],
+)
+def test_code_evidence_that_cannot_be_read_says_why(path, reason):
+    comment = render_compile_error(code_evidence=[code(path, 1, 2)])
+
+    assert "lines 1-2: the code *(" in comment
+    assert reason in comment
+    assert "```csharp" not in comment
+
+
+def test_code_evidence_past_the_end_of_the_file():
+    comment = render_compile_error(code_evidence=[code("Contoso.Web/Controllers/OrderController.cs", 90, 95)])
+
+    assert "lines 90-95: the code *(the file has only 34 lines)*" in comment
+
+
+def test_code_evidence_without_repository_files_says_so():
+    comment = render_sample("failing_test", "failing_test_medium", code_evidence=[code("src/A.cs", 1, 1)])
+
+    assert "*(no repository files are available for this build)*" in comment
+
+
+def test_pipeline_yaml_gets_the_yaml_fence_language():
+    comment = render_compile_error(code_evidence=[code("azure-pipelines.yml", 33, 34)])
+
+    assert "```yaml\n33 |       - task: VSBuild@1\n" in comment
 
 
 def make_one_log_build(make_build_folder, log: str):

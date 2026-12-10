@@ -6,6 +6,7 @@
     {"log_id": 4, "start_line": 38, "end_line": 42, "shows": "the assert expects 116.00 (with 16% VAT) but gets 100.00"},
     {"log_id": 4, "start_line": 66, "end_line": 66, "shows": "only this one test failed; the other 23 passed"}
   ],
+  "code_evidence": [],
   "suggested_fix": "Check the VAT calculation in `OrderTotals.Calculate` (`Contoso.Core/Orders/OrderTotals.cs`). If removing VAT was intended, update the test instead.",
   "confidence": "medium",
   "not_sure": "The log shows the wrong total but not the code change that caused it. Check the PR's changes to `OrderTotals.cs`."

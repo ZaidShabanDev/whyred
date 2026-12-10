@@ -3,6 +3,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_EVIDENCE_RANGES = 5
+MAX_CODE_RANGES = 3
 MAX_LINES_PER_RANGE = 15
 
 Category = Literal[
@@ -36,14 +37,45 @@ class EvidenceRange(BaseModel):
 
     @model_validator(mode="after")
     def _check_range(self) -> Self:
-        if self.end_line < self.start_line:
-            raise ValueError(f"end_line ({self.end_line}) must not be before start_line ({self.start_line})")
-        if self.end_line - self.start_line + 1 > MAX_LINES_PER_RANGE:
-            raise ValueError(
-                f"an evidence range holds at most {MAX_LINES_PER_RANGE} lines; "
-                "pick only the lines that prove the point, or split it into two ranges"
-            )
+        _check_line_range(self.start_line, self.end_line)
         return self
+
+
+class CodeRange(BaseModel):
+    """A few lines of a repository file, at the pull request's commit, that show where the code is wrong."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    path: str = Field(
+        min_length=1,
+        max_length=300,
+        description="The file's path in the repository, as get_pr_diff or read_repo_file shows it, "
+        "e.g. 'Contoso.Web/Controllers/OrderController.cs'.",
+    )
+    start_line: int = Field(ge=1, description="First line, numbered as read_repo_file shows it.")
+    end_line: int = Field(
+        ge=1, description=f"Last line, included. At most {MAX_LINES_PER_RANGE} lines from start_line."
+    )
+    shows: str = Field(
+        min_length=1,
+        max_length=200,
+        description="What these lines show, in one short sentence, e.g. 'still creates the renamed OrderExporter'.",
+    )
+
+    @model_validator(mode="after")
+    def _check_range(self) -> Self:
+        _check_line_range(self.start_line, self.end_line)
+        return self
+
+
+def _check_line_range(start_line: int, end_line: int) -> None:
+    if end_line < start_line:
+        raise ValueError(f"end_line ({end_line}) must not be before start_line ({start_line})")
+    if end_line - start_line + 1 > MAX_LINES_PER_RANGE:
+        raise ValueError(
+            f"an evidence range holds at most {MAX_LINES_PER_RANGE} lines; "
+            "pick only the lines that prove the point, or split it into two ranges"
+        )
 
 
 class Explanation(BaseModel):
@@ -71,6 +103,12 @@ class Explanation(BaseModel):
         max_length=MAX_EVIDENCE_RANGES,
         description=f"1 to {MAX_EVIDENCE_RANGES} log ranges that prove the root cause, most important first. "
         "Empty only when confidence is low and nothing in the logs points at a cause.",
+    )
+    code_evidence: list[CodeRange] = Field(
+        max_length=MAX_CODE_RANGES,
+        description=f"0 to {MAX_CODE_RANGES} ranges of repository files you have read with read_repo_file that "
+        "show where the code is wrong, e.g. the line that still uses a renamed class. "
+        "Empty when the cause is not in the code.",
     )
     suggested_fix: str | None = Field(
         default=None,

@@ -64,6 +64,23 @@ def test_job_list_shows_every_task_with_result_log_id_and_line_count():
     assert "  [no log] Run unit tests: skipped" in overview
 
 
+def test_job_list_points_at_the_pull_request_changes_and_the_pipeline_file():
+    overview = tools_for(COMPILE_ERROR).list_failed_jobs()
+
+    assert "Pull request changes: 2 file(s); see get_pr_diff" in overview
+    assert "Pipeline file: azure-pipelines.yml (read it with read_repo_file)" in overview
+
+
+def test_job_list_leaves_out_changes_and_pipeline_file_when_there_are_none(make_build_folder):
+    task = {"name": "Compile", "result": "failed", "log": "logs/1.log", "issues": []}
+    folder = make_build_folder(one_task_build(task), {"logs/1.log": "boom\n"})
+
+    overview = tools_for(folder).list_failed_jobs()
+
+    assert "Pull request changes" not in overview
+    assert "Pipeline file" not in overview
+
+
 def test_job_list_shows_errors_before_warnings():
     overview = tools_for(COMPILE_ERROR).list_failed_jobs()
 

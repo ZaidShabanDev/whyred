@@ -5,13 +5,18 @@ import pytest
 from pydantic import ValidationError
 from strands.tools.structured_output import convert_pydantic_to_tool_spec
 
-from whyred.explanation import MAX_EVIDENCE_RANGES, MAX_LINES_PER_RANGE, Explanation
+from whyred.explanation import MAX_CODE_RANGES, MAX_EVIDENCE_RANGES, MAX_LINES_PER_RANGE, Explanation
 
 SAMPLES = sorted((Path(__file__).parent / "fixtures" / "explanations").glob("*.json"))
+CONTROLLER = "Contoso.Web/Controllers/OrderController.cs"
 
 
 def evidence(start_line: int = 44, end_line: int = 44, log_id: int = 5) -> dict:
     return {"log_id": log_id, "start_line": start_line, "end_line": end_line, "shows": "the compiler error"}
+
+
+def code(start_line: int = 29, end_line: int = 29, path: str = CONTROLLER) -> dict:
+    return {"path": path, "start_line": start_line, "end_line": end_line, "shows": "uses the old class"}
 
 
 def answer(**changes) -> dict:
@@ -20,6 +25,7 @@ def answer(**changes) -> dict:
         "category": "compile",
         "root_cause": "The compiler cannot find OrderExporter.",
         "evidence": [evidence()],
+        "code_evidence": [code()],
         "suggested_fix": "Use OrderExportService.",
         "confidence": "high",
     }
@@ -108,6 +114,45 @@ def test_evidence_numbers_start_at_one(field):
     assert field in rejection(answer(evidence=[item]))
 
 
+def test_code_evidence_is_accepted():
+    explanation = Explanation.model_validate(answer())
+
+    assert explanation.code_evidence[0].path == CONTROLLER
+    assert explanation.code_evidence[0].start_line == 29
+
+
+def test_code_evidence_may_be_empty():
+    assert Explanation.model_validate(answer(code_evidence=[])).code_evidence == []
+
+
+def test_code_evidence_must_be_given():
+    values = answer()
+    del values["code_evidence"]
+
+    assert "code_evidence" in rejection(values)
+
+
+def test_code_range_must_not_end_before_it_starts():
+    assert "must not be before start_line" in rejection(answer(code_evidence=[code(start_line=30, end_line=29)]))
+
+
+def test_code_range_has_a_line_limit():
+    Explanation.model_validate(answer(code_evidence=[code(start_line=1, end_line=MAX_LINES_PER_RANGE)]))
+
+    message = rejection(answer(code_evidence=[code(start_line=1, end_line=MAX_LINES_PER_RANGE + 1)]))
+
+    assert f"at most {MAX_LINES_PER_RANGE} lines" in message
+
+
+def test_code_evidence_has_a_range_limit():
+    assert "code_evidence" in rejection(answer(code_evidence=[code()] * (MAX_CODE_RANGES + 1)))
+
+
+@pytest.mark.parametrize("path", ["", "   ", "x" * 301])
+def test_code_path_must_be_short_and_not_empty(path):
+    assert "path" in rejection(answer(code_evidence=[code(path=path)]))
+
+
 @pytest.mark.parametrize("summary", ["", "   ", "x" * 201])
 def test_summary_must_be_one_short_sentence(summary):
     assert "summary" in rejection(answer(summary=summary))
@@ -129,6 +174,9 @@ def test_strands_tool_spec_shows_the_model_every_rule():
 
     assert spec["name"] == "Explanation"
     assert "Your final answer" in spec["description"]
-    assert {"summary", "category", "root_cause", "evidence", "confidence"} <= set(schema["required"])
+    assert {"summary", "category", "root_cause", "evidence", "code_evidence", "confidence"} <= set(
+        schema["required"]
+    )
+    assert "read_repo_file" in spec_text
     assert "Required when confidence is low" in spec_text
     assert "$ref" not in spec_text
