@@ -6,6 +6,9 @@
     {"log_id": 5, "start_line": 44, "end_line": 45, "shows": "the compiler cannot find the type OrderExporter in OrderController.cs line 29"},
     {"log_id": 5, "start_line": 70, "end_line": 70, "shows": "msbuild failed only because of that compile error"}
   ],
+  "code_evidence": [
+    {"path": "Contoso.Web/Controllers/OrderController.cs", "start_line": 29, "end_line": 29, "shows": "the controller still creates the old OrderExporter class"}
+  ],
   "suggested_fix": "In `Contoso.Web/Controllers/OrderController.cs` line 29, change `new OrderExporter(_db)` to `new OrderExportService(_db)`.",
   "confidence": "high"
 }

@@ -5,6 +5,7 @@
   "evidence": [
     {"log_id": 3, "start_line": 24, "end_line": 27, "shows": "the export test starts writing at 02:00:31, then nothing until the cancel at 02:59:58"}
   ],
+  "code_evidence": [],
   "suggested_fix": "Check that BUILD-AGENT-01 can reach `\\\\fileserver01\\exports`, and give the export test its own timeout so it fails fast instead of hanging.",
   "confidence": "low",
   "not_sure": "Nothing in the log says why the write hung: the share may be unreachable, slow, or locked. Check the file server and the agent's network access at that time."

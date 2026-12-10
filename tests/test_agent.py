@@ -30,6 +30,7 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 SCENARIOS_DIR = FIXTURES_DIR / "azure_pipelines"
 COMPILE_ERROR_ANSWER = (FIXTURES_DIR / "explanations" / "compile_error_high.json").read_text(encoding="utf-8")
 DATA_TAG = re.compile(r"<(build-data-[0-9a-f]{16})>")
+CONTROLLER = "Contoso.Web/Controllers/OrderController.cs"
 
 
 class FakeAgent:
@@ -75,13 +76,15 @@ def run(behave, scenario: str = "compile_error", **environment):
 # ---------- how the agent is built and called ----------
 
 
-def test_agent_gets_only_the_read_only_log_tools():
+def test_agent_gets_only_the_read_only_tools():
     _, fake = run(answers_correctly)
 
     assert {agent_tool.tool_name for agent_tool in fake.created["tools"]} == {
         "list_failed_jobs",
         "search_log",
         "read_log_range",
+        "get_pr_diff",
+        "read_repo_file",
     }
     assert isinstance(fake.created["model"], BedrockModel)
     assert fake.created["callback_handler"] is None
@@ -94,10 +97,26 @@ def test_tool_results_use_the_data_markers_named_in_the_system_prompt():
     _, fake = run(answers_correctly)
     tag = DATA_TAG.search(fake.created["system_prompt"]).group(1)
 
-    overview = fake.tool("list_failed_jobs")()
+    results = [
+        fake.tool("list_failed_jobs")(),
+        fake.tool("get_pr_diff")(),
+        fake.tool("read_repo_file")(path="azure-pipelines.yml"),
+    ]
 
-    assert overview.startswith(f"<{tag}>\n")
-    assert overview.endswith(f"\n</{tag}>")
+    for result in results:
+        assert result.startswith(f"<{tag}>\n")
+        assert result.endswith(f"\n</{tag}>")
+
+
+def test_repo_tools_spend_the_same_byte_budget_as_the_log_tools():
+    def reads_a_file_too(agent: FakeAgent):
+        agent.tool("read_repo_file")(path=CONTROLLER)
+        return answers_correctly(agent)
+
+    log_only, _ = run(answers_correctly)
+    log_and_file, _ = run(reads_a_file_too)
+
+    assert log_and_file.log_bytes > log_only.log_bytes
 
 
 def test_every_run_gets_a_new_data_tag():
@@ -216,6 +235,7 @@ def test_fallback_points_at_the_finders_guess_and_renders():
     assert evidence.log_id == 5
     assert evidence.start_line <= 44 <= evidence.end_line
     assert (explanation.category, explanation.confidence) == ("other", "low")
+    assert explanation.code_evidence == []
     assert "Build solution" in explanation.summary
     comment = render_comment(explanation, build)
     assert "**Confidence:** Low (not sure)" in comment
@@ -338,6 +358,47 @@ def test_evidence_past_the_end_of_a_log_is_rejected():
 
     with pytest.raises(ValidationError, match="which has lines 1-71"):
         checked_model().model_validate(compile_answer(evidence=evidence))
+
+
+def code(path: str = CONTROLLER, start_line: int = 29, end_line: int = 29) -> list[dict]:
+    return [{"path": path, "start_line": start_line, "end_line": end_line, "shows": "x"}]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [CONTROLLER, "Contoso.Web\\Controllers\\OrderController.cs", f"C:\\agent\\_work\\3\\s\\{CONTROLLER}"],
+)
+def test_code_evidence_in_a_real_file_is_accepted(path):
+    checked_model().model_validate(compile_answer(code_evidence=code(path)))
+
+
+@pytest.mark.parametrize(
+    "path, problem",
+    [
+        ("Contoso.Web/Controllers/Missing.cs", "does not exist"),
+        ("../build.json", "code_evidence path"),
+        ("signing.pfx", "code_evidence path"),
+    ],
+)
+def test_code_evidence_in_a_file_that_cannot_be_read_is_rejected(path, problem):
+    with pytest.raises(ValidationError, match=problem):
+        checked_model().model_validate(compile_answer(code_evidence=code(path)))
+
+
+def test_code_evidence_past_the_end_of_a_file_is_rejected():
+    with pytest.raises(ValidationError, match="which has lines 1-34"):
+        checked_model().model_validate(compile_answer(code_evidence=code(start_line=30, end_line=40)))
+
+
+def test_code_evidence_without_repository_files_is_rejected():
+    model = explanation_model_for(load_build_folder(SCENARIOS_DIR / "failing_test"))
+    answer = Explanation.model_validate_json(
+        (FIXTURES_DIR / "explanations" / "failing_test_medium.json").read_text(encoding="utf-8")
+    ).model_dump()
+
+    model.model_validate(answer)
+    with pytest.raises(ValidationError, match="no repository files are available"):
+        model.model_validate({**answer, "code_evidence": code()})
 
 
 def test_checked_schema_keeps_the_base_rules():

@@ -299,6 +299,59 @@ def test_inspect_rejects_bad_options(options):
     assert exit_info.value.code == 2
 
 
+def test_inspect_diff_lists_the_changed_files(model_env, capsys):
+    exit_code = inspect_compile_error("--diff")
+
+    lines = capsys.readouterr().out.splitlines()
+    assert exit_code == 0
+    assert lines[1] == "Pull request 43 changes 2 file(s):"
+    assert lines[2] == (
+        "  renamed  Contoso.Core/Orders/OrderExporter.cs -> Contoso.Core/Orders/OrderExportService.cs (+2 -2)"
+    )
+    assert lines[3] == "  modified Contoso.Core/Contoso.Core.csproj (+1 -1)"
+
+
+def test_inspect_diff_with_a_path_shows_that_files_changes(model_env, capsys):
+    exit_code = inspect_compile_error("--diff", "Contoso.Core/Orders/OrderExporter.cs")
+
+    printed = capsys.readouterr().out
+    assert exit_code == 0
+    assert "OrderExporter.cs -> Contoso.Core/Orders/OrderExportService.cs, renamed (+2 -2):" in printed
+    assert "@@ -6,9 +6,9 @@" in printed
+    assert "public class OrderExportService" in printed
+
+
+def test_inspect_reads_a_repository_file(model_env, capsys):
+    exit_code = inspect_compile_error("--file", "Contoso.Web/Controllers/OrderController.cs", "--lines", "28-30")
+
+    lines = capsys.readouterr().out.splitlines()
+    assert exit_code == 0
+    assert lines[1] == "Contoso.Web/Controllers/OrderController.cs, lines 28-30 of 34:"
+    assert lines[3] == "29 |             var exporter = new OrderExporter(_db);"
+
+
+def test_inspect_file_alone_reads_from_the_first_line(model_env, capsys):
+    exit_code = inspect_compile_error("--file", "Contoso.Web\\Controllers\\OrderController.cs")
+
+    assert exit_code == 0
+    assert capsys.readouterr().out.splitlines()[1] == "Contoso.Web/Controllers/OrderController.cs, lines 1-34 of 34:"
+
+
+@pytest.mark.parametrize(
+    "options, message",
+    [
+        (["--file", "a.cs", "--search", "x"], "--search works on logs"),
+        (["--log", "5", "--diff"], "--diff takes a path of its own"),
+        (["--file", "a.cs", "--diff"], "--diff takes a path of its own"),
+    ],
+)
+def test_inspect_rejects_options_that_do_not_go_together(model_env, capsys, options, message):
+    exit_code = inspect_compile_error(*options)
+
+    assert exit_code == 2
+    assert message in capsys.readouterr().err
+
+
 def test_inspect_missing_build_fails_clearly(model_env, tmp_path, capsys):
     exit_code = main(["inspect", "--build", str(tmp_path / "missing")])
 
@@ -393,6 +446,7 @@ def test_explain_build_prints_the_comment_and_run_details(model_env, capsys):
     assert seen["build"].info.build_number == "20261120.7"
     assert captured.out.startswith("## Build 20261120.7 failed: compile error\n")
     assert "Answer     AI" in captured.err
+    assert "Stopped    answered" in captured.err
     assert "Tool calls 3 of 20" in captured.err
     assert "Log bytes  4321 of 200000" in captured.err
     assert "Tokens     12000 in, 800 out (limit 300000 in total)" in captured.err
@@ -431,6 +485,48 @@ def test_explain_build_missing_folder_fails_clearly(model_env, tmp_path, capsys)
 
     assert exit_code == 1
     assert "build.json not found" in capsys.readouterr().err
+
+
+def test_explain_build_takes_a_diff_and_a_repository_folder(model_env, capsys):
+    seen = {}
+
+    def fake_investigate(build, settings):
+        seen["build"] = build
+        return sample_investigation()
+
+    model_env.setattr("whyred.cli.investigate", fake_investigate)
+    compile_error = SCENARIOS_DIR / "compile_error"
+
+    exit_code = main([
+        "explain",
+        "--build", str(SCENARIOS_DIR / "failing_test"),
+        "--diff", str(compile_error / "pr.diff"),
+        "--repo-dir", str(compile_error / "repo"),
+    ])
+
+    assert exit_code == 0
+    assert [change.path for change in seen["build"].changes] == [
+        "Contoso.Core/Orders/OrderExportService.cs",
+        "Contoso.Core/Contoso.Core.csproj",
+    ]
+    assert seen["build"].sources.read("azure-pipelines.yml", 10_000) is not None
+    assert seen["build"].pipeline_file == "azure-pipelines.yml"
+
+
+def test_explain_build_with_a_missing_repository_folder_fails_clearly(model_env, tmp_path, capsys):
+    exit_code = main(["explain", "--build", str(SCENARIOS_DIR / "compile_error"), "--repo-dir", str(tmp_path / "no")])
+
+    assert exit_code == 1
+    assert "repository folder" in capsys.readouterr().err
+
+
+def test_explain_log_does_not_take_a_diff(capsys):
+    log = SCENARIOS_DIR / "compile_error" / "logs" / "build" / "05_build_solution.log"
+
+    exit_code = main(["explain", "--log", str(log), "--diff", "pr.diff"])
+
+    assert exit_code == 2
+    assert "--diff and --repo-dir work with --build only" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("options", [[], ["--log", "a.log", "--build", "folder"]])

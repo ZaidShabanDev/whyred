@@ -5,11 +5,15 @@ from itertools import count
 from pathlib import Path
 from typing import Any
 
+from whyred.changes import FileChange, parse_unified_diff
 from whyred.logs import LogLine, parse_log
 from whyred.redact import redact
+from whyred.sources import FolderSourceFiles, SourceFiles
 
 # Values of the TaskResult enum in Azure DevOps' Timeline API (api-version 7.0).
 FAILED_RESULTS = frozenset({"failed", "canceled", "abandoned"})
+DEFAULT_PIPELINE_FILE = "azure-pipelines.yml"
+MAX_DIFF_BYTES = 5_000_000
 
 
 class BuildLoadError(ValueError):
@@ -57,10 +61,16 @@ class BuildInfo:
 
 @dataclass(frozen=True)
 class BuildRecord:
-    """One failed build as the agent's tools see it: redacted text only, never a test's expected answer."""
+    """One failed build as the agent's tools see it: redacted text only, never a test's expected answer.
+
+    changes is None when there is no pull request diff; sources is None when no repository files are available.
+    """
 
     info: BuildInfo
     jobs: tuple[JobRecord, ...]
+    changes: tuple[FileChange, ...] | None = None
+    sources: SourceFiles | None = None
+    pipeline_file: str | None = None
 
     def tasks_with_logs(self) -> list[tuple[JobRecord, TaskRecord]]:
         return [(job, task) for job in self.jobs for task in job.tasks if task.log is not None]
@@ -69,11 +79,12 @@ class BuildRecord:
         return next(((job, task) for job, task in self.tasks_with_logs() if task.log.log_id == log_id), None)
 
 
-def load_build_folder(folder: Path) -> BuildRecord:
+def load_build_folder(folder: Path, diff: Path | None = None, repo_dir: Path | None = None) -> BuildRecord:
     """Load a saved build (build.json plus one log per task), redacting every text on the way in.
 
     Only known keys are read, so the fixtures' test-only keys (expected, planted_secrets, description)
-    never reach the agent. Log IDs are numbered 1..N in task order.
+    never reach the agent. Log IDs are numbered 1..N in task order. The pull request diff and the repository
+    folder come from build.json's "diff" and "repo" keys; the diff and repo_dir arguments replace them.
     """
     build_file = folder / "build.json"
     if not build_file.is_file():
@@ -88,7 +99,50 @@ def load_build_folder(folder: Path) -> BuildRecord:
     info = _load_info(_mapping(data, "build", "build.json"))
     log_ids = count(1)
     jobs = tuple(_load_job(folder, job, log_ids) for job in _list(data, "jobs", "build.json"))
-    return BuildRecord(info=info, jobs=jobs)
+
+    diff_file = diff if diff is not None else _optional_inside(folder, data, "diff")
+    repo = repo_dir if repo_dir is not None else _optional_inside(folder, data, "repo")
+    sources = _load_sources(repo)
+    pipeline_file = _optional_text(data, "pipeline_file") or (DEFAULT_PIPELINE_FILE if sources is not None else None)
+    return BuildRecord(
+        info=info,
+        jobs=jobs,
+        changes=_load_changes(diff_file),
+        sources=sources,
+        pipeline_file=pipeline_file,
+    )
+
+
+def _load_changes(diff_file: Path | None) -> tuple[FileChange, ...] | None:
+    if diff_file is None:
+        return None
+    if not diff_file.is_file():
+        raise BuildLoadError(f"diff file {diff_file} not found")
+    size = diff_file.stat().st_size
+    if size > MAX_DIFF_BYTES:
+        raise BuildLoadError(f"diff file {diff_file} is {size} bytes; whyred reads diffs up to {MAX_DIFF_BYTES} bytes")
+    # Redact before parsing; redaction keeps the line count, so diff line numbers stay right.
+    return parse_unified_diff(redact(diff_file.read_text(encoding="utf-8-sig", errors="replace")).text)
+
+
+def _load_sources(repo: Path | None) -> FolderSourceFiles | None:
+    if repo is None:
+        return None
+    if not repo.is_dir():
+        raise BuildLoadError(f"repository folder {repo} not found")
+    return FolderSourceFiles(repo)
+
+
+def _optional_inside(folder: Path, data: dict[str, Any], key: str) -> Path | None:
+    relative_path = data.get(key)
+    if relative_path is None:
+        return None
+    if not isinstance(relative_path, str) or not relative_path.strip():
+        raise BuildLoadError(f"build.json: '{key}' must be a relative path or null, not {relative_path!r}")
+    path = (folder / relative_path).resolve()
+    if not path.is_relative_to(folder.resolve()):
+        raise BuildLoadError(f"build.json: '{key}' path {relative_path!r} points outside {folder}")
+    return path
 
 
 def _load_info(info: dict[str, Any]) -> BuildInfo:

@@ -1,11 +1,16 @@
 import re
 from collections.abc import Sequence
+from pathlib import PurePosixPath
 
 from whyred.build import BuildRecord
-from whyred.explanation import EvidenceRange, Explanation
+from whyred.explanation import CodeRange, EvidenceRange, Explanation
 from whyred.logs import LogLine
+from whyred.sources import SourceFileError, read_source_file
 
 MAX_EVIDENCE_LINE_CHARS = 500
+# Any line of 3+ dashes is a Markdown horizontal rule; a long one is also easy to see in the raw text.
+SECTION_LINE = "-" * 40
+SECTION_RULE = f"\n\n{SECTION_LINE}\n\n"
 
 CATEGORY_TITLES = {
     "compile": "compile error",
@@ -18,6 +23,29 @@ CATEGORY_TITLES = {
     "other": "",
 }
 CONFIDENCE_LABELS = {"high": "High", "medium": "Medium", "low": "Low (not sure)"}
+CODE_LANGUAGES = {
+    ".cs": "csharp",
+    ".vb": "vbnet",
+    ".fs": "fsharp",
+    ".ts": "typescript",
+    ".tsx": "typescript",
+    ".js": "javascript",
+    ".json": "json",
+    ".yml": "yaml",
+    ".yaml": "yaml",
+    ".xml": "xml",
+    ".csproj": "xml",
+    ".vbproj": "xml",
+    ".props": "xml",
+    ".targets": "xml",
+    ".config": "xml",
+    ".ps1": "powershell",
+    ".sql": "sql",
+    ".py": "python",
+    ".html": "html",
+    ".css": "css",
+    ".scss": "scss",
+}
 
 _CODE_SPAN = re.compile(r"(`[^`]+`)")
 # Characters that could start a link, image, HTML tag, mention-like syntax or work item link (#123, !123).
@@ -28,23 +56,29 @@ _LIST_MARKER = re.compile(r"^(\d+)([.)])(?=\s|$)")
 def render_comment(explanation: Explanation, build: BuildRecord) -> str:
     """Render an explanation as Markdown for an Azure DevOps pull request comment.
 
-    Evidence shows the real redacted log lines from the build, never text written by the model.
-    Only Markdown documented for Azure DevOps Server 2022 PR comments is used: no HTML.
+    Evidence shows the real redacted lines from the build's logs and the repository, never text written
+    by the model. Only Markdown documented for Azure DevOps Server 2022 PR comments is used: no HTML.
     """
-    sections = [_heading(explanation, build), f"**{_prose(explanation.summary)}**"]
+    top = [_heading(explanation, build), f"**{_prose(explanation.summary)}**"]
     where = _where(explanation, build)
     if where:
-        sections.append(f"**Where:** {where}")
-    sections.append(f"**Confidence:** {CONFIDENCE_LABELS[explanation.confidence]}")
-    sections += ["### Root cause", _prose(explanation.root_cause)]
+        top.append(f"**Where:** {where}")
+    top.append(f"**Confidence:** {CONFIDENCE_LABELS[explanation.confidence]}")
+
+    sections = ["\n\n".join(top), _section("Root cause", _prose(explanation.root_cause))]
     if explanation.not_sure:
-        sections += ["### What is not certain", _prose(explanation.not_sure)]
-    if explanation.evidence:
-        sections.append("### Evidence")
-        sections += [_evidence(item, build) for item in explanation.evidence]
+        sections.append(_section("What is not certain", _prose(explanation.not_sure)))
+    evidence = [_log_evidence(item, build) for item in explanation.evidence]
+    evidence += [_code_evidence(item, build) for item in explanation.code_evidence]
+    if evidence:
+        sections.append(_section("Evidence", *evidence))
     if explanation.suggested_fix:
-        sections += ["### Suggested fix", _prose(explanation.suggested_fix)]
-    return "\n\n".join(sections) + "\n"
+        sections.append(_section("Suggested fix", _prose(explanation.suggested_fix)))
+    return SECTION_RULE.join(sections) + "\n"
+
+
+def _section(title: str, *blocks: str) -> str:
+    return "\n\n".join([f"### {title}", *blocks])
 
 
 def _heading(explanation: Explanation, build: BuildRecord) -> str:
@@ -66,31 +100,52 @@ def _where(explanation: Explanation, build: BuildRecord) -> str:
     return ", ".join(places)
 
 
-def _evidence(item: EvidenceRange, build: BuildRecord) -> str:
+def _log_evidence(item: EvidenceRange, build: BuildRecord) -> str:
     shows = _prose(item.shows)
     asked = _line_label(item.start_line, item.end_line)
     target = build.task_for_log(item.log_id)
     if target is None:
-        return f"Log {item.log_id}, {asked}: {shows} *(this log is not in the build)*"
+        return f"**Log {item.log_id}**, {asked}: {shows} *(this log is not in the build)*"
 
     job, task = target
     lines = task.log.lines
     first, last = max(1, item.start_line), min(len(lines), item.end_line)
-    place = f"**{_prose(job.name)} / {_prose(task.name)}**"
+    place = f"**Log: {_prose(job.name)} / {_prose(task.name)}**"
     if first > last:
         return f"{place}, {asked}: {shows} *(the log has only {len(lines)} lines)*"
+    return _block(f"{place}, {_line_label(first, last)}: {shows}", _log_lines(lines[first - 1 : last]), "text")
 
-    shown = lines[first - 1 : last]
-    body = _code_lines(shown)
+
+def _code_evidence(item: CodeRange, build: BuildRecord) -> str:
+    shows = _prose(item.shows)
+    asked = _line_label(item.start_line, item.end_line)
+    try:
+        source = read_source_file(build.sources, item.path)
+    except SourceFileError as error:
+        return f"**Code: {_prose(item.path)}**, {asked}: {shows} *({_prose(str(error))})*"
+
+    place = f"**Code: {_prose(source.path)}**"
+    first, last = max(1, item.start_line), min(len(source.lines), item.end_line)
+    if first > last:
+        return f"{place}, {asked}: {shows} *(the file has only {len(source.lines)} lines)*"
+    width = len(str(last))
+    body = [
+        f"{number:>{width}} | {_shorten(source.lines[number - 1])}".rstrip() for number in range(first, last + 1)
+    ]
+    language = CODE_LANGUAGES.get(PurePosixPath(source.path).suffix.lower(), "text")
+    return _block(f"{place}, {_line_label(first, last)}: {shows}", body, language)
+
+
+def _block(label: str, body: list[str], language: str) -> str:
     fence = "`" * max(3, _longest_backtick_run(body) + 1)
-    return "\n".join([f"{place}, {_line_label(first, last)}: {shows}", "", f"{fence}text", *body, fence])
+    return "\n".join([label, "", f"{fence}{language}", *body, fence])
 
 
 def _line_label(start: int, end: int) -> str:
     return f"line {start}" if start == end else f"lines {start}-{end}"
 
 
-def _code_lines(lines: Sequence[LogLine]) -> list[str]:
+def _log_lines(lines: Sequence[LogLine]) -> list[str]:
     width = len(str(lines[-1].number))
     has_times = any(line.timestamp for line in lines)
     output = []
