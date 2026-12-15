@@ -1,6 +1,6 @@
 import json
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -96,21 +96,61 @@ def load_build_folder(folder: Path, diff: Path | None = None, repo_dir: Path | N
     if not isinstance(data, dict):
         raise BuildLoadError(f"{build_file} must hold a JSON object")
 
-    info = _load_info(_mapping(data, "build", "build.json"))
-    log_ids = count(1)
-    jobs = tuple(_load_job(folder, job, log_ids) for job in _list(data, "jobs", "build.json"))
-
     diff_file = diff if diff is not None else _optional_inside(folder, data, "diff")
     repo = repo_dir if repo_dir is not None else _optional_inside(folder, data, "repo")
-    sources = _load_sources(repo)
-    pipeline_file = _optional_text(data, "pipeline_file") or (DEFAULT_PIPELINE_FILE if sources is not None else None)
-    return BuildRecord(
-        info=info,
-        jobs=jobs,
+    return _record_from_data(
+        data,
+        read_log=lambda relative_path: _read_log(folder, relative_path),
         changes=_load_changes(diff_file),
-        sources=sources,
-        pipeline_file=pipeline_file,
+        sources=_load_sources(repo),
     )
+
+
+@dataclass(frozen=True)
+class BuildData:
+    """A build in the saved-folder format, held in memory: build.json's content and each log's text.
+
+    A platform fetcher returns this with every text already redacted, so a saved copy never holds a secret.
+    """
+
+    data: dict[str, Any]
+    logs: dict[str, str]
+    extra_files: dict[str, str] = field(default_factory=dict)
+
+    def to_record(self) -> BuildRecord:
+        return _record_from_data(self.data, read_log=lambda relative_path: _log_from(self.logs, relative_path))
+
+    def save(self, folder: Path) -> None:
+        """Write build.json, the logs and the extra files, so load_build_folder can read the folder back."""
+        files = {"build.json": json.dumps(self.data, indent=2, ensure_ascii=False) + "\n"}
+        files.update(self.logs)
+        files.update(self.extra_files)
+        for relative_path, text in files.items():
+            path = (folder / relative_path).resolve()
+            if not path.is_relative_to(folder.resolve()):
+                raise BuildLoadError(f"file path {relative_path!r} points outside {folder}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # newline="" keeps each log's own line endings, so the saved file matches the downloaded text.
+            path.write_text(text, encoding="utf-8", newline="")
+
+
+def _record_from_data(
+    data: dict[str, Any],
+    read_log: Callable[[str], str],
+    changes: tuple[FileChange, ...] | None = None,
+    sources: SourceFiles | None = None,
+) -> BuildRecord:
+    info = _load_info(_mapping(data, "build", "build.json"))
+    log_ids = count(1)
+    jobs = tuple(_load_job(job, log_ids, read_log) for job in _list(data, "jobs", "build.json"))
+    pipeline_file = _optional_text(data, "pipeline_file") or (DEFAULT_PIPELINE_FILE if sources is not None else None)
+    return BuildRecord(info=info, jobs=jobs, changes=changes, sources=sources, pipeline_file=pipeline_file)
+
+
+def _log_from(logs: Mapping[str, str], relative_path: str) -> str:
+    if relative_path not in logs:
+        raise BuildLoadError(f"log {relative_path!r} is missing from the fetched build")
+    return logs[relative_path]
 
 
 def _load_changes(diff_file: Path | None) -> tuple[FileChange, ...] | None:
@@ -160,24 +200,26 @@ def _load_info(info: dict[str, Any]) -> BuildInfo:
     )
 
 
-def _load_job(folder: Path, job: dict[str, Any], log_ids: Iterator[int]) -> JobRecord:
+def _load_job(job: dict[str, Any], log_ids: Iterator[int], read_log: Callable[[str], str]) -> JobRecord:
     where = f"job {job.get('name')!r}"
     return JobRecord(
         name=_required_text(job, "name", where),
         result=_required_text(job, "result", where),
         issues=_load_issues(job, where),
-        tasks=tuple(_load_task(folder, task, log_ids, where) for task in _list(job, "tasks", where)),
+        tasks=tuple(_load_task(task, log_ids, read_log, where) for task in _list(job, "tasks", where)),
     )
 
 
-def _load_task(folder: Path, task: dict[str, Any], log_ids: Iterator[int], job_where: str) -> TaskRecord:
+def _load_task(
+    task: dict[str, Any], log_ids: Iterator[int], read_log: Callable[[str], str], job_where: str
+) -> TaskRecord:
     where = f"task {task.get('name')!r} in {job_where}"
     log_path = task.get("log")
     if log_path is not None and not isinstance(log_path, str):
         raise BuildLoadError(f"{where}: 'log' must be a relative path or null, not {log_path!r}")
     log = None
     if log_path:
-        log = TaskLog(log_id=next(log_ids), lines=tuple(parse_log(redact(_read_log(folder, log_path)).text)))
+        log = TaskLog(log_id=next(log_ids), lines=tuple(parse_log(redact(read_log(log_path)).text)))
     return TaskRecord(
         name=_required_text(task, "name", where),
         result=_required_text(task, "result", where),

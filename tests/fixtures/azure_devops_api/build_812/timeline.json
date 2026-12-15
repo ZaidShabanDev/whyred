@@ -1,0 +1,65 @@
+{
+  "id": "8a1b2c3d-0000-4000-8000-000000000812",
+  "changeId": 42,
+  "records": [
+    {
+      "id": "job-lint", "parentId": "phase-build", "type": "Job", "name": "Lint", "order": 2,
+      "state": "completed", "result": "succeededWithIssues", "log": {"id": 9, "type": "Container"},
+      "issues": [{"type": "warning", "message": "1 lint warning"}]
+    },
+    {
+      "id": "stage-build", "parentId": null, "type": "Stage", "name": "Build", "order": 1,
+      "state": "completed", "result": "failed", "log": null, "issues": []
+    },
+    {
+      "id": "phase-build", "parentId": "stage-build", "type": "Phase", "name": "Build", "order": 1,
+      "state": "completed", "result": "failed", "log": null, "issues": []
+    },
+    {
+      "id": "job-compile", "parentId": "phase-build", "type": "Job", "name": "Compile", "order": 1,
+      "state": "completed", "result": "failed", "log": {"id": 8, "type": "Container"},
+      "issues": [{"type": "error", "message": "Login to the feed failed: Password=Fake-Ado-Secret1;"}]
+    },
+    {
+      "id": "task-init", "parentId": "job-compile", "type": "Task", "name": "Initialize job", "order": 1,
+      "state": "completed", "result": "succeeded", "log": {"id": 3, "type": "Container"}, "issues": []
+    },
+    {
+      "id": "task-build", "parentId": "job-compile", "type": "Task", "name": "Build solution", "order": 3,
+      "state": "completed", "result": "failed", "log": {"id": 5, "type": "Container"},
+      "issues": [
+        {"type": "error", "message": "Sonic.Web\\Controllers\\ExportController.cs(41,24): Error CS0246: The type or namespace name 'ExportJob' could not be found"},
+        {"type": "error", "message": "Process 'msbuild.exe' exited with code '1'."}
+      ]
+    },
+    {
+      "id": "task-checkout", "parentId": "job-compile", "type": "Task", "name": "Checkout Sonic@refs/pull/57/merge to s", "order": 2,
+      "state": "completed", "result": "succeeded", "log": {"id": 4, "type": "Container"}, "issues": []
+    },
+    {
+      "id": "task-tests", "parentId": "job-compile", "type": "Task", "name": "Run unit tests", "order": 4,
+      "state": "completed", "result": "skipped", "log": null, "issues": []
+    },
+    {
+      "id": "checkpoint-1", "parentId": "stage-build", "type": "Checkpoint", "name": "Checkpoint", "order": 2,
+      "state": "completed", "result": "succeeded", "log": null, "issues": []
+    },
+    {
+      "id": "task-lint", "parentId": "job-lint", "type": "Task", "name": "Run lint", "order": 1,
+      "state": "completed", "result": "succeededWithIssues", "log": {"id": 7, "type": "Container"},
+      "issues": [{"type": "warning", "message": "Sonic.Web\\Startup.cs(12,5): warning CA1822: Member can be static"}]
+    },
+    {
+      "id": "stage-report", "parentId": null, "type": "Stage", "name": "Report", "order": 2,
+      "state": "inProgress", "result": null, "log": null, "issues": []
+    },
+    {
+      "id": "job-whyred", "parentId": "stage-report", "type": "Job", "name": "whyred", "order": 1,
+      "state": "inProgress", "result": null, "log": {"id": 10, "type": "Container"}, "issues": []
+    },
+    {
+      "id": "task-whyred", "parentId": "job-whyred", "type": "Task", "name": "Explain the failure", "order": 1,
+      "state": "inProgress", "result": null, "log": null, "issues": []
+    }
+  ]
+}

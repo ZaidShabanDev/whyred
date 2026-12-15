@@ -13,6 +13,9 @@ DEFAULT_MAX_TOOL_CALLS = 20
 DEFAULT_MAX_LOG_BYTES = 200_000
 DEFAULT_TIMEOUT_SECONDS = 180
 DEFAULT_MAX_TOTAL_TOKENS = 300_000
+DEFAULT_MAX_DOWNLOAD_BYTES = 20_000_000
+
+AdoAuth = Literal["basic", "bearer"]
 
 
 class SettingsError(ValueError):
@@ -53,6 +56,50 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         max_log_bytes=_positive_int(env, "WHYRED_MAX_LOG_BYTES", DEFAULT_MAX_LOG_BYTES),
         timeout_seconds=_positive_int(env, "WHYRED_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS),
         max_total_tokens=_positive_int(env, "WHYRED_MAX_TOTAL_TOKENS", DEFAULT_MAX_TOTAL_TOKENS),
+    )
+
+
+@dataclass(frozen=True)
+class AdoSettings:
+    """Where the Azure DevOps Server collection is and how to sign in to it."""
+
+    collection_url: str
+    project: str
+    token: str = field(repr=False)
+    auth: AdoAuth
+    max_download_bytes: int
+
+
+def load_ado_settings(environ: Mapping[str, str] | None = None) -> AdoSettings:
+    """Read the Azure DevOps settings: WHYRED_ADO_* locally, the pipeline's predefined variables otherwise.
+
+    A PAT (WHYRED_ADO_PAT) is sent as Basic auth; the pipeline's System.AccessToken as Bearer.
+    """
+    env = os.environ if environ is None else environ
+
+    collection_url = _text(env, "WHYRED_ADO_COLLECTION_URL") or _text(env, "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI")
+    if collection_url is None:
+        raise SettingsError("set WHYRED_ADO_COLLECTION_URL, e.g. http://tfs.example.local:8080/DefaultCollection")
+    if not collection_url.lower().startswith(("http://", "https://")):
+        raise SettingsError(f"WHYRED_ADO_COLLECTION_URL must start with http:// or https://, not {collection_url!r}")
+
+    project = _text(env, "WHYRED_ADO_PROJECT") or _text(env, "SYSTEM_TEAMPROJECT")
+    if project is None:
+        raise SettingsError("set WHYRED_ADO_PROJECT to the project name, e.g. Sonic")
+
+    pat = _text(env, "WHYRED_ADO_PAT")
+    job_token = _text(env, "SYSTEM_ACCESSTOKEN")
+    if pat is None and job_token is None:
+        raise SettingsError(
+            "set WHYRED_ADO_PAT (a PAT with Build: Read), or in a pipeline map SYSTEM_ACCESSTOKEN: $(System.AccessToken)"
+        )
+
+    return AdoSettings(
+        collection_url=collection_url.rstrip("/"),
+        project=project,
+        token=pat or job_token,
+        auth="basic" if pat else "bearer",
+        max_download_bytes=_positive_int(env, "WHYRED_MAX_DOWNLOAD_BYTES", DEFAULT_MAX_DOWNLOAD_BYTES),
     )
 
 

@@ -1,6 +1,13 @@
 import pytest
 
-from whyred.config import DEFAULT_MAX_TOTAL_TOKENS, DEFAULT_MODEL_IDS, SettingsError, load_settings
+from whyred.config import (
+    DEFAULT_MAX_DOWNLOAD_BYTES,
+    DEFAULT_MAX_TOTAL_TOKENS,
+    DEFAULT_MODEL_IDS,
+    SettingsError,
+    load_ado_settings,
+    load_settings,
+)
 
 
 def test_defaults_to_bedrock_with_a_sonnet_class_model():
@@ -63,3 +70,68 @@ def test_api_key_is_hidden_from_repr():
     settings = load_settings({"WHYRED_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "test-key"})
 
     assert "test-key" not in repr(settings)
+
+
+# ---------- Azure DevOps ----------
+
+LOCAL_ADO = {
+    "WHYRED_ADO_COLLECTION_URL": "http://ado.example:8080/INCUBECollection/",
+    "WHYRED_ADO_PROJECT": "Sonic",
+    "WHYRED_ADO_PAT": "pat-123",
+}
+PIPELINE_ADO = {
+    "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI": "http://ado.example:8080/INCUBECollection/",
+    "SYSTEM_TEAMPROJECT": "Sonic",
+    "SYSTEM_ACCESSTOKEN": "job-token",
+}
+
+
+def test_local_ado_settings_use_the_pat_as_basic_auth():
+    settings = load_ado_settings(LOCAL_ADO)
+
+    assert settings.collection_url == "http://ado.example:8080/INCUBECollection"
+    assert (settings.project, settings.token, settings.auth) == ("Sonic", "pat-123", "basic")
+    assert settings.max_download_bytes == DEFAULT_MAX_DOWNLOAD_BYTES
+
+
+def test_in_a_pipeline_the_predefined_variables_and_job_token_are_used():
+    settings = load_ado_settings(PIPELINE_ADO)
+
+    assert settings.collection_url == "http://ado.example:8080/INCUBECollection"
+    assert (settings.project, settings.token, settings.auth) == ("Sonic", "job-token", "bearer")
+
+
+def test_whyred_settings_win_over_the_pipeline_variables():
+    settings = load_ado_settings({**PIPELINE_ADO, **LOCAL_ADO, "WHYRED_ADO_PROJECT": "Other"})
+
+    assert (settings.project, settings.token, settings.auth) == ("Other", "pat-123", "basic")
+
+
+@pytest.mark.parametrize(
+    "missing, message",
+    [
+        ("WHYRED_ADO_COLLECTION_URL", "WHYRED_ADO_COLLECTION_URL"),
+        ("WHYRED_ADO_PROJECT", "WHYRED_ADO_PROJECT"),
+        ("WHYRED_ADO_PAT", "WHYRED_ADO_PAT"),
+    ],
+)
+def test_missing_ado_settings_are_named(missing, message):
+    environment = {name: value for name, value in LOCAL_ADO.items() if name != missing}
+
+    with pytest.raises(SettingsError, match=message):
+        load_ado_settings(environment)
+
+
+def test_the_collection_url_must_be_a_web_address():
+    with pytest.raises(SettingsError, match="must start with http"):
+        load_ado_settings({**LOCAL_ADO, "WHYRED_ADO_COLLECTION_URL": "ado.example/INCUBECollection"})
+
+
+def test_download_limit_must_be_a_positive_whole_number():
+    assert load_ado_settings({**LOCAL_ADO, "WHYRED_MAX_DOWNLOAD_BYTES": "5000"}).max_download_bytes == 5000
+    with pytest.raises(SettingsError, match="WHYRED_MAX_DOWNLOAD_BYTES"):
+        load_ado_settings({**LOCAL_ADO, "WHYRED_MAX_DOWNLOAD_BYTES": "0"})
+
+
+def test_ado_token_is_hidden_from_repr():
+    assert "pat-123" not in repr(load_ado_settings(LOCAL_ADO))

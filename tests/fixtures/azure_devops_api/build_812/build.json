@@ -1,0 +1,14 @@
+{
+  "id": 812,
+  "buildNumber": "20261215.3",
+  "status": "inProgress",
+  "result": null,
+  "reason": "pullRequest",
+  "sourceBranch": "refs/pull/57/merge",
+  "sourceVersion": "9f1c2a7e5b3d4c6e8a0b1d2f3e4c5a6b7d8e9f01",
+  "definition": {"id": 4, "name": "Sonic-CI", "path": "\\"},
+  "repository": {"id": "6c1d9f2e-3b4a-4c5d-8e7f-9a0b1c2d3e4f", "name": "Sonic", "type": "TfsGit"},
+  "project": {"id": "0f9e8d7c-6b5a-4c3d-9e2f-1a0b9c8d7e6f", "name": "Sonic"},
+  "triggerInfo": {"pr.number": "57", "pr.sourceBranch": "refs/heads/feature/57-export"},
+  "logs": {"id": 0, "type": "Container", "url": "http://ado.example:8080/INCUBECollection/_apis/build/builds/812/logs"}
+}
