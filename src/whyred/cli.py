@@ -3,6 +3,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+import httpx
 from dotenv import find_dotenv, load_dotenv
 from pydantic import ValidationError
 
@@ -10,17 +11,20 @@ from whyred import __version__
 from whyred.agent import Investigation, investigate
 from whyred.budget import LogBudget
 from whyred.build import BuildLoadError, load_build_folder
-from whyred.config import Settings, SettingsError, load_settings
+from whyred.config import Settings, SettingsError, load_ado_settings, load_settings
 from whyred.explanation import Explanation
 from whyred.log_tools import MAX_LINES_PER_READ, LogTools
 from whyred.logs import ErrorFinding, LogLine, find_first_error, parse_log
 from whyred.models import check_model
+from whyred.platforms.azure_devops import AzureDevOpsError, AzureDevOpsPlatform
 from whyred.prompts import new_data_tag
 from whyred.redact import RedactionResult, redact
 from whyred.render import render_comment
 from whyred.repo_tools import RepoTools
 
 LOG_SUFFIXES = {".log", ".txt"}
+DEFAULT_FETCH_DIR = "real_logs"
+UNLIMITED_BYTES = 1_000_000_000
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -98,6 +102,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--diff", nargs="?", const="", metavar="PATH", help="the pull request's changed files, or one file's changes"
     )
 
+    fetch_command = commands.add_parser(
+        "fetch",
+        help="download a build from Azure DevOps Server into a local build folder (read-only)",
+        description=(
+            "Read one build (build, timeline and the logs of failed jobs) from Azure DevOps Server, redact it, and "
+            "save it as a build folder that inspect, render and explain can read. Settings: WHYRED_ADO_* (.env)."
+        ),
+    )
+    fetch_command.add_argument("--build-id", type=int, required=True, help="the build ID from the build's URL")
+    fetch_command.add_argument(
+        "--output", type=Path, help=f"where to save it; default: {DEFAULT_FETCH_DIR}/build_<ID> (git-ignored)"
+    )
+
     render_command = commands.add_parser(
         "render",
         help="print the pull request comment for a saved build and an explanation file",
@@ -137,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_inspect(args.build, args.log, args.search, args.lines, args.diff, args.file)
     if args.command == "render":
         return run_render(args.build, args.explanation)
+    if args.command == "fetch":
+        return run_fetch(args.build_id, args.output)
 
     parser.print_help()
     return 0
@@ -295,6 +314,41 @@ def run_render(build_dir: Path, explanation_file: Path) -> int:
         return _fail("render", f"{explanation_file} does not match the Explanation model:\n{error}", exit_code=1)
 
     _write_stdout(render_comment(explanation, build))
+    return 0
+
+
+def run_fetch(build_id: int, output: Path | None, transport: httpx.BaseTransport | None = None) -> int:
+    _load_env_file()
+    try:
+        settings = load_ado_settings()
+    except SettingsError as error:
+        return _fail("fetch", str(error))
+    output = output or Path(DEFAULT_FETCH_DIR) / f"build_{build_id}"
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        return _fail("fetch", f"{output} already exists and is not empty; delete it or pick another --output")
+    if settings.collection_url.lower().startswith("http://"):
+        print(
+            "whyred fetch: warning: the server uses plain HTTP, so the token is sent unencrypted. "
+            "Use it only inside your network.",
+            file=sys.stderr,
+        )
+
+    try:
+        with AzureDevOpsPlatform.from_settings(settings, transport) as platform:
+            build_data = platform.fetch_build(build_id)
+            downloaded = platform.downloaded_bytes
+        build = build_data.to_record()
+    except (AzureDevOpsError, BuildLoadError) as error:
+        return _fail("fetch", str(error), exit_code=1)
+
+    build_data.save(output)
+    budget = LogBudget(UNLIMITED_BYTES)
+    _write_stdout(LogTools(build, budget).list_failed_jobs() + "\n")
+    print(
+        f"Saved to {output} ({downloaded} bytes of logs downloaded, limit {settings.max_download_bytes}).\n"
+        f"Next: uv run whyred inspect --build {output}",
+        file=sys.stderr,
+    )
     return 0
 
 

@@ -1,0 +1,7 @@
+2026-12-15T09:00:06.1000000Z ##[section]Starting: Build solution
+2026-12-15T09:00:06.2000000Z ##[command]"C:\Program Files\MSBuild\msbuild.exe" Sonic.sln /p:Configuration=Release
+2026-12-15T09:00:06.3000000Z Using connection string Server=db01;Database=Sonic;User Id=sa;Password=Fake-Ado-Secret1;
+2026-12-15T09:00:14.8000000Z C:\agent\_work\3\s\Sonic.Web\Controllers\ExportController.cs(41,24): error CS0246: The type or namespace name 'ExportJob' could not be found [C:\agent\_work\3\s\Sonic.Web\Sonic.Web.csproj]
+2026-12-15T09:00:14.9000000Z Build FAILED.
+2026-12-15T09:00:15.0000000Z ##[error]Process 'msbuild.exe' exited with code '1'.
+2026-12-15T09:00:15.1000000Z ##[section]Finishing: Build solution
