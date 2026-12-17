@@ -8,6 +8,9 @@ from whyred.logs import LogLine
 from whyred.sources import SourceFileError, read_source_file
 
 MAX_EVIDENCE_LINE_CHARS = 500
+# Azure DevOps does not document its own limit; see docs/Azure_DevOps_Integration/, section 6.
+MAX_COMMENT_CHARS = 30_000
+COMMENT_CUT_NOTE = "\n*The rest was left out to keep this comment short.*\n"
 # Any line of 3+ dashes is a Markdown horizontal rule; a long one is also easy to see in the raw text.
 SECTION_LINE = "-" * 40
 SECTION_RULE = f"\n\n{SECTION_LINE}\n\n"
@@ -53,12 +56,31 @@ _MARKDOWN_SPECIALS = re.compile(r"([\\`*_\[\]<>#!|~])")
 _LIST_MARKER = re.compile(r"^(\d+)([.)])(?=\s|$)")
 
 
-def render_comment(explanation: Explanation, build: BuildRecord) -> str:
-    """Render an explanation as Markdown for an Azure DevOps pull request comment.
+def render_comment(explanation: Explanation, build: BuildRecord, max_chars: int = MAX_COMMENT_CHARS) -> str:
+    """Render an explanation as Markdown for an Azure DevOps pull request comment, at most max_chars long.
 
     Evidence shows the real redacted lines from the build's logs and the repository, never text written
     by the model. Only Markdown documented for Azure DevOps Server 2022 PR comments is used: no HTML.
     """
+    evidence = [_log_evidence(item, build) for item in explanation.evidence]
+    evidence += [_code_evidence(item, build) for item in explanation.code_evidence]
+    comment = _assemble(explanation, build, evidence)
+    for left_out in range(1, len(evidence) + 1):
+        if len(comment) <= max_chars:
+            break
+        blocks = "block was" if left_out == 1 else "blocks were"
+        note = f"*{left_out} more evidence {blocks} left out to keep this comment short.*"
+        comment = _assemble(explanation, build, [*evidence[: len(evidence) - left_out], note])
+    return comment if len(comment) <= max_chars else _cut_at_line_end(comment, max_chars)
+
+
+def _cut_at_line_end(comment: str, max_chars: int) -> str:
+    # Only whole lines are cut: half a line could leave a `code span` open and make its text live Markdown.
+    kept = comment[: max_chars - len(COMMENT_CUT_NOTE)]
+    return kept[: kept.rfind("\n") + 1] + COMMENT_CUT_NOTE
+
+
+def _assemble(explanation: Explanation, build: BuildRecord, evidence: list[str]) -> str:
     top = [_heading(explanation, build), f"**{_prose(explanation.summary)}**"]
     where = _where(explanation, build)
     if where:
@@ -68,8 +90,6 @@ def render_comment(explanation: Explanation, build: BuildRecord) -> str:
     sections = ["\n\n".join(top), _section("Root cause", _prose(explanation.root_cause))]
     if explanation.not_sure:
         sections.append(_section("What is not certain", _prose(explanation.not_sure)))
-    evidence = [_log_evidence(item, build) for item in explanation.evidence]
-    evidence += [_code_evidence(item, build) for item in explanation.code_evidence]
     if evidence:
         sections.append(_section("Evidence", *evidence))
     if explanation.suggested_fix:

@@ -122,6 +122,24 @@ def test_jobs_are_in_run_order_and_named_after_their_stage():
     ]
 
 
+@pytest.mark.parametrize("job_name", ["Build", "build"])
+def test_a_job_named_like_its_stage_is_not_named_twice(job_name):
+    def answer(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith("/timeline"):
+            return fake(request)
+        timeline = json.loads((API_DIR / "timeline.json").read_text(encoding="utf-8"))
+        for record in timeline["records"]:
+            if record["id"] == "job-compile":
+                record["name"] = job_name
+        return httpx.Response(200, json=timeline)
+
+    fake = FakeAzureDevOps()
+    with AzureDevOpsPlatform.from_settings(settings(), httpx.MockTransport(answer)) as platform:
+        jobs = platform.fetch_build(812).to_record().jobs
+
+    assert [job.name for job in jobs] == [job_name, "Build - Lint"]
+
+
 def test_records_still_running_are_left_out_so_whyreds_own_job_is_not_listed():
     names = [job.name for job in fetch()[0].to_record().jobs]
 

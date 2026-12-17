@@ -1,5 +1,7 @@
 import argparse
+import os
 import sys
+import tempfile
 from datetime import timedelta
 from pathlib import Path
 
@@ -11,12 +13,14 @@ from whyred import __version__
 from whyred.agent import Investigation, investigate
 from whyred.budget import LogBudget
 from whyred.build import BuildLoadError, load_build_folder
-from whyred.config import Settings, SettingsError, load_ado_settings, load_settings
+from whyred.config import AdoSettings, Settings, SettingsError, load_ado_settings, load_settings
 from whyred.explanation import Explanation
 from whyred.log_tools import MAX_LINES_PER_READ, LogTools
 from whyred.logs import ErrorFinding, LogLine, find_first_error, parse_log
 from whyred.models import check_model
 from whyred.platforms.azure_devops import AzureDevOpsError, AzureDevOpsPlatform
+from whyred.platforms.azure_devops_comments import disarm_logging_commands, save_build_summary
+from whyred.platforms.base import PostedComment
 from whyred.prompts import new_data_tag
 from whyred.redact import RedactionResult, redact
 from whyred.render import render_comment
@@ -25,6 +29,10 @@ from whyred.repo_tools import RepoTools
 LOG_SUFFIXES = {".log", ".txt"}
 DEFAULT_FETCH_DIR = "real_logs"
 UNLIMITED_BYTES = 1_000_000_000
+
+
+class InputFileError(ValueError):
+    """A file given on the command line is missing or cannot be used."""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -127,6 +135,28 @@ def build_parser() -> argparse.ArgumentParser:
     render_command.add_argument(
         "--explanation", type=Path, required=True, help="a JSON file shaped like the Explanation model"
     )
+
+    post_command = commands.add_parser(
+        "post",
+        help="post whyred's comment on the build's pull request (dry run unless --send)",
+        description=(
+            "Render the comment like 'render' does, then create or update whyred's own thread on the build's pull "
+            "request. Without a pull request, the comment goes to the build summary (only inside a pipeline). "
+            "Without --send it only reads and says what it would do. No AI. Settings: WHYRED_ADO_* (.env)."
+        ),
+    )
+    post_command.add_argument("--build-id", type=int, required=True, help="the build ID on the server")
+    post_command.add_argument("--build", type=Path, required=True, help="a saved build folder with build.json")
+    post_command.add_argument(
+        "--explanation", type=Path, required=True, help="a JSON file shaped like the Explanation model"
+    )
+    post_command.add_argument(
+        "--pull-request",
+        type=int,
+        metavar="ID",
+        help="post on this pull request of the build's repository instead of the build's own (for testing)",
+    )
+    post_command.add_argument("--send", action="store_true", help="really post; without it nothing is written")
     return parser
 
 
@@ -156,6 +186,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_render(args.build, args.explanation)
     if args.command == "fetch":
         return run_fetch(args.build_id, args.output)
+    if args.command == "post":
+        return run_post(args.build_id, args.build, args.explanation, args.pull_request, args.send)
 
     parser.print_help()
     return 0
@@ -302,19 +334,77 @@ def run_inspect(
 
 
 def run_render(build_dir: Path, explanation_file: Path) -> int:
-    if not explanation_file.is_file():
-        return _fail("render", f"{explanation_file} is not a file", exit_code=1)
     try:
-        build = load_build_folder(build_dir)
-    except BuildLoadError as error:
+        comment = _render_files(build_dir, explanation_file)
+    except (InputFileError, BuildLoadError) as error:
         return _fail("render", str(error), exit_code=1)
+
+    _write_stdout(comment)
+    return 0
+
+
+def run_post(
+    build_id: int,
+    build_dir: Path,
+    explanation_file: Path,
+    pull_request_id: int | None = None,
+    send: bool = False,
+    transport: httpx.BaseTransport | None = None,
+) -> int:
+    _load_env_file()
+    try:
+        comment = _render_files(build_dir, explanation_file)
+    except (InputFileError, BuildLoadError) as error:
+        return _fail("post", str(error), exit_code=1)
+    try:
+        settings = load_ado_settings()
+    except SettingsError as error:
+        return _fail("post", str(error))
+    _warn_about_plain_http("post", settings)
+
+    try:
+        with AzureDevOpsPlatform.from_settings(settings, transport) as platform:
+            posted = platform.post_comment(build_id, comment, pull_request_id, dry_run=not send)
+    except AzureDevOpsError as error:
+        return _fail("post", str(error), exit_code=1)
+
+    if posted is None:
+        _post_build_summary(build_id, comment, send)
+    else:
+        _write_stdout(_describe_posted(posted, len(comment), send))
+    return 0
+
+
+def _post_build_summary(build_id: int, comment: str, send: bool) -> None:
+    if not _in_pipeline() or not send:
+        _write_stdout(
+            f"Build {build_id} has no pull request. Nothing was written: the build summary needs --send inside a "
+            "pipeline.\n"
+        )
+        return
+    folder = Path(os.environ.get("AGENT_TEMPDIRECTORY") or tempfile.gettempdir())
+    # Not through _write_stdout: this is the one logging command the agent must run.
+    print(save_build_summary(comment, folder, build_id))
+
+
+def _describe_posted(posted: PostedComment, size: int, send: bool) -> str:
+    where = f"pull request {posted.pull_request_id} ({size} characters)"
+    if send:
+        action = "Updated" if posted.updated else "Created"
+        return f"{action} thread {posted.thread_id} on {where}.\n"
+    action = f"update thread {posted.thread_id}" if posted.updated else "create a new thread"
+    return f"Dry run: would {action} on {where}. Add --send to post it.\n"
+
+
+def _render_files(build_dir: Path, explanation_file: Path) -> str:
+    if not explanation_file.is_file():
+        raise InputFileError(f"{explanation_file} is not a file")
+    build = load_build_folder(build_dir)
     try:
         explanation = Explanation.model_validate_json(explanation_file.read_text(encoding="utf-8-sig"))
     except ValidationError as error:
-        return _fail("render", f"{explanation_file} does not match the Explanation model:\n{error}", exit_code=1)
-
-    _write_stdout(render_comment(explanation, build))
-    return 0
+        raise InputFileError(f"{explanation_file} does not match the Explanation model:\n{error}") from error
+    return render_comment(explanation, build)
 
 
 def run_fetch(build_id: int, output: Path | None, transport: httpx.BaseTransport | None = None) -> int:
@@ -326,12 +416,7 @@ def run_fetch(build_id: int, output: Path | None, transport: httpx.BaseTransport
     output = output or Path(DEFAULT_FETCH_DIR) / f"build_{build_id}"
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         return _fail("fetch", f"{output} already exists and is not empty; delete it or pick another --output")
-    if settings.collection_url.lower().startswith("http://"):
-        print(
-            "whyred fetch: warning: the server uses plain HTTP, so the token is sent unencrypted. "
-            "Use it only inside your network.",
-            file=sys.stderr,
-        )
+    _warn_about_plain_http("fetch", settings)
 
     try:
         with AzureDevOpsPlatform.from_settings(settings, transport) as platform:
@@ -471,7 +556,24 @@ def _read_log(path: Path) -> str:
 def _write_stdout(text: str) -> None:
     # A Windows console may not be UTF-8; replace characters it cannot show instead of crashing.
     encoding = sys.stdout.encoding or "utf-8"
-    sys.stdout.write(text.encode(encoding, errors="replace").decode(encoding))
+    sys.stdout.write(_safe_to_print(text).encode(encoding, errors="replace").decode(encoding))
+
+
+def _safe_to_print(text: str) -> str:
+    return disarm_logging_commands(text) if _in_pipeline() else text
+
+
+def _in_pipeline() -> bool:
+    return os.environ.get("TF_BUILD", "").lower() == "true"
+
+
+def _warn_about_plain_http(command: str, settings: AdoSettings) -> None:
+    if settings.collection_url.lower().startswith("http://"):
+        print(
+            f"whyred {command}: warning: the server uses plain HTTP, so the token is sent unencrypted. "
+            "Use it only inside your network.",
+            file=sys.stderr,
+        )
 
 
 def _describe(result: RedactionResult) -> str:
@@ -482,7 +584,7 @@ def _describe(result: RedactionResult) -> str:
 
 
 def _fail(command: str, message: str, exit_code: int = 2) -> int:
-    print(f"whyred {command}: error: {message}", file=sys.stderr)
+    print(f"whyred {command}: error: {_safe_to_print(message)}", file=sys.stderr)
     return exit_code
 
 
