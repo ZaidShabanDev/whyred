@@ -5,7 +5,7 @@ import pytest
 
 from whyred.build import load_build_folder
 from whyred.explanation import Explanation
-from whyred.render import MAX_EVIDENCE_LINE_CHARS, SECTION_LINE, render_comment
+from whyred.render import COMMENT_CUT_NOTE, MAX_EVIDENCE_LINE_CHARS, SECTION_LINE, render_comment
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 SCENARIOS_DIR = FIXTURES_DIR / "azure_pipelines"
@@ -271,6 +271,40 @@ def test_pipeline_yaml_gets_the_yaml_fence_language():
     comment = render_compile_error(code_evidence=[code("azure-pipelines.yml", 33, 34)])
 
     assert "```yaml\n33 |       - task: VSBuild@1\n" in comment
+
+
+def render_compile_error_within(max_chars: int) -> str:
+    build = load_build_folder(SCENARIOS_DIR / "compile_error")
+    return render_comment(load_explanation("compile_error_high"), build, max_chars)
+
+
+def test_a_comment_that_just_fits_is_not_changed():
+    comment = render_compile_error()
+
+    assert render_compile_error_within(len(comment)) == comment
+
+
+def test_a_too_long_comment_loses_its_last_evidence_first():
+    max_chars = len(render_compile_error()) - 1
+
+    comment = render_compile_error_within(max_chars)
+
+    assert len(comment) <= max_chars
+    assert comment.count("**Log: ") == 2
+    assert "**Code: " not in comment
+    assert "*1 more evidence block was left out to keep this comment short.*" in comment
+    assert "### Suggested fix" in comment
+
+
+def test_a_comment_too_long_without_evidence_is_cut_at_a_line_end():
+    full_lines = render_compile_error().splitlines()
+
+    comment = render_compile_error_within(300)
+
+    assert len(comment) <= 300
+    assert comment.endswith(COMMENT_CUT_NOTE)
+    for line in comment.removesuffix(COMMENT_CUT_NOTE).splitlines():
+        assert line in full_lines
 
 
 def make_one_log_build(make_build_folder, log: str):

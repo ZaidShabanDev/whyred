@@ -8,6 +8,8 @@ import httpx
 
 from whyred.build import FAILED_RESULTS, BuildData
 from whyred.config import AdoSettings
+from whyred.platforms.azure_devops_comments import PullRequest, create_thread, find_own_comment, update_comment
+from whyred.platforms.base import PostedComment
 from whyred.redact import redact
 
 # Documented for every Azure DevOps Server 2022 release; see docs/Azure_DevOps_Integration/.
@@ -17,6 +19,12 @@ MAX_ERROR_CHARS = 300
 LOG_CUT_LINE = "[whyred: the rest of this log was not downloaded, because the download limit of {limit} bytes is reached]"
 LOG_SKIPPED_MESSAGE = "[whyred] this task's log was not downloaded, because the download limit of {limit} bytes is reached"
 _PULL_REQUEST_BRANCH = re.compile(r"^refs/pull/(\d+)/merge$")
+_THREADS_PATH = r"git/repositories/[0-9A-Fa-f-]{36}/pullRequests/[0-9]+/threads"
+# The only writes whyred can send: a new pull request thread, and new text for one comment.
+_ALLOWED_WRITES = {
+    "POST": re.compile(_THREADS_PATH),
+    "PATCH": re.compile(_THREADS_PATH + r"/[0-9]+/comments/[0-9]+"),
+}
 
 
 class AzureDevOpsError(RuntimeError):
@@ -24,7 +32,7 @@ class AzureDevOpsError(RuntimeError):
 
 
 class AzureDevOpsClient:
-    """A read-only REST client for one Azure DevOps project. It has no method that sends anything but GET."""
+    """A REST client for one Azure DevOps project: GET only, except send_comment, which writes PR comments."""
 
     def __init__(self, settings: AdoSettings, transport: httpx.BaseTransport | None = None):
         self._project = settings.project
@@ -55,13 +63,20 @@ class AzureDevOpsClient:
             response = self._http.get(path, params=_with_version(params), headers={"Accept": "application/json"})
         except httpx.TransportError as error:
             raise self._unreachable(error) from error
-        self._check(response, path)
-        if "json" not in response.headers.get("content-type", ""):
-            raise AzureDevOpsError(
-                f"{path}: expected JSON but got {response.headers.get('content-type') or 'no content type'} "
-                "(often a sign-in page): the server did not accept the token"
+        return self._json(response, path)
+
+    def send_comment(self, method: str, path: str, body: dict[str, Any]) -> Any:
+        """Create a pull request thread (POST) or change one comment (PATCH). Any other write is refused."""
+        allowed_path = _ALLOWED_WRITES.get(method)
+        if allowed_path is None or not allowed_path.fullmatch(path):
+            raise ValueError(f"whyred only writes pull request comments; refused {method} {path}")
+        try:
+            response = self._http.request(
+                method, path, params=_with_version({}), json=body, headers={"Accept": "application/json"}
             )
-        return response.json()
+        except httpx.TransportError as error:
+            raise self._unreachable(error) from error
+        return self._json(response, path)
 
     def get_text(self, path: str, max_bytes: int, **params: Any) -> tuple[str, int, bool]:
         """Download a text resource, stopping after max_bytes. Returns the text, the bytes read and whether it was cut."""
@@ -83,12 +98,27 @@ class AzureDevOpsClient:
             raise self._unreachable(error) from error
         return _cut_text(b"".join(chunks).decode("utf-8", errors="replace"), max_bytes)
 
+    def _json(self, response: httpx.Response, path: str) -> Any:
+        self._check(response, path)
+        if "json" not in response.headers.get("content-type", ""):
+            raise AzureDevOpsError(
+                f"{path}: expected JSON but got {response.headers.get('content-type') or 'no content type'} "
+                "(often a sign-in page): the server did not accept the token"
+            )
+        return response.json()
+
     def _check(self, response: httpx.Response, path: str) -> None:
         status = response.status_code
+        about_comments = "/pullRequests/" in path
         if status in (401, 403):
+            needed = (
+                "Pull Request Threads (Read & write), or for a build identity 'Contribute to pull requests'"
+                if about_comments
+                else "Build (Read)"
+            )
             raise AzureDevOpsError(
                 f"{path}: HTTP {status}: the server did not accept the token. Check that it is valid and has "
-                f"Build (Read) on project {self._project!r}."
+                f"{needed} on project {self._project!r}."
             )
         if 300 <= status < 400:
             location = response.headers.get("location", "somewhere else")
@@ -97,8 +127,9 @@ class AzureDevOpsClient:
                 "Check WHYRED_ADO_COLLECTION_URL."
             )
         if status == 404:
+            what = "pull request ID, that the token may read the repository" if about_comments else "build ID"
             raise AzureDevOpsError(
-                f"{path}: HTTP 404: not found. Check the build ID, WHYRED_ADO_PROJECT ({self._project!r}) "
+                f"{path}: HTTP 404: not found. Check the {what}, WHYRED_ADO_PROJECT ({self._project!r}) "
                 "and WHYRED_ADO_COLLECTION_URL."
             )
         if status == 203:
@@ -118,7 +149,7 @@ class _LogToFetch:
 
 
 class AzureDevOpsPlatform:
-    """Reads a build from Azure DevOps Server (build, timeline, task logs) into whyred's saved-build format."""
+    """Reads a build from Azure DevOps Server into whyred's saved-build format, and posts whyred's PR comment."""
 
     def __init__(self, client: AzureDevOpsClient, max_download_bytes: int):
         self._client = client
@@ -146,6 +177,23 @@ class AzureDevOpsPlatform:
             logs=logs,
             extra_files={"api/build.json": _redacted_json(build), "api/timeline.json": _redacted_json(timeline)},
         )
+
+    def post_comment(
+        self, build_id: int, comment: str, pull_request_id: int | None = None, dry_run: bool = False
+    ) -> PostedComment | None:
+        """Update whyred's open thread for this pipeline on the build's pull request, or start a new one."""
+        build = self._client.get_json(f"build/builds/{build_id}")
+        pull_request = _pull_request(build, pull_request_id)
+        if pull_request is None:
+            return None
+
+        own = find_own_comment(self._client, pull_request)
+        if own is None:
+            thread_id = None if dry_run else create_thread(self._client, pull_request, comment)
+            return PostedComment(pull_request.number, thread_id, updated=False)
+        if not dry_run:
+            update_comment(self._client, pull_request, own, comment)
+        return PostedComment(pull_request.number, own.thread_id, updated=True)
 
     def _download_logs(self, build_id: int, logs_to_fetch: list[_LogToFetch]) -> dict[str, str]:
         logs: dict[str, str] = {}
@@ -220,13 +268,35 @@ def _build_info(build: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _pull_request(build: dict[str, Any], pull_request_id: int | None) -> PullRequest | None:
+    """The build's pull request; pull_request_id replaces the one in the build's branch name."""
+    repository = build.get("repository") or {}
+    # A GitHub repository's builds use refs/pull/<n>/merge too, but its pull requests are not on this server.
+    in_azure_repos = str(repository.get("type") or "").lower() == "tfsgit"
+    if pull_request_id is None:
+        branch = _PULL_REQUEST_BRANCH.match(str(build.get("sourceBranch") or ""))
+        if branch is None or not in_azure_repos:
+            return None
+        pull_request_id = int(branch[1])
+    elif not in_azure_repos:
+        raise AzureDevOpsError(f"build {build.get('id')}: its repository is not an Azure Repos Git repository")
+
+    repository_id = repository.get("id")
+    pipeline_id = (build.get("definition") or {}).get("id")
+    if not isinstance(repository_id, str) or not isinstance(pipeline_id, int):
+        raise AzureDevOpsError(f"build {build.get('id')}: the server did not say which repository or pipeline it uses")
+    return PullRequest(repository_id, pull_request_id, pipeline_id)
+
+
 def _job_name(job: dict[str, Any], by_id: dict[str, dict[str, Any]], several_stages: bool) -> str:
     name = _clean(job.get("name")) or "unnamed job"
     if not several_stages:
         return name
     stage = _ancestor(job, by_id, "stage")
     stage_name = _clean(stage.get("name")) if stage else None
-    return f"{stage_name} - {name}" if stage_name else name
+    if not stage_name or stage_name.casefold() == name.casefold():
+        return name
+    return f"{stage_name} - {name}"
 
 
 def _ancestor(record: dict[str, Any], by_id: dict[str, dict[str, Any]], kind: str) -> dict[str, Any] | None:
