@@ -1,12 +1,14 @@
 import re
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, Protocol
 
 ChangeType = Literal["added", "deleted", "renamed", "modified"]
 LineKind = Literal["context", "added", "removed"]
 
 _HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _NO_FILE = "/dev/null"
+# whyred's own line in a diff it writes, e.g. for a file whose lines it did not download.
+NOTE_PREFIX = "# whyred: "
 
 
 @dataclass(frozen=True)
@@ -25,13 +27,18 @@ class Hunk:
 
 @dataclass(frozen=True)
 class FileChange:
-    """One changed file of a pull request, the same shape whether it comes from a diff file or Azure DevOps."""
+    """One changed file of a pull request, the same shape whether it comes from a diff file or Azure DevOps.
+
+    loaded is False while only the path is known: Azure DevOps lists changed files first, lines on request.
+    """
 
     path: str
     old_path: str | None
     change_type: ChangeType
     hunks: tuple[Hunk, ...] = ()
     binary: bool = False
+    note: str | None = None
+    loaded: bool = True
 
     @property
     def added(self) -> int:
@@ -42,6 +49,21 @@ class FileChange:
         return sum(line.kind == "removed" for hunk in self.hunks for line in hunk.lines)
 
 
+class PullRequestChanges(Protocol):
+    """A pull request's changed files whose lines are downloaded only when asked for."""
+
+    files: tuple[FileChange, ...]
+    note: str | None
+
+    def load(self, change: FileChange) -> FileChange:
+        """The same file with its changed lines, or with a note saying why there are none."""
+        ...
+
+    def unified_diff(self, max_files: int) -> str:
+        """The first max_files files as one unified diff, already redacted; the rest only by name."""
+        ...
+
+
 @dataclass
 class _FileDraft:
     old_path: str | None = None
@@ -49,6 +71,7 @@ class _FileDraft:
     added: bool = False
     deleted: bool = False
     binary: bool = False
+    note: str | None = None
     hunks: list[Hunk] = field(default_factory=list)
 
 
@@ -86,6 +109,8 @@ def parse_unified_diff(text: str) -> tuple[FileChange, ...]:
             current.new_path = _clean(line.removeprefix("rename to "))
         elif line.startswith("Binary files ") or line.startswith("GIT binary patch"):
             current.binary = True
+        elif line.startswith(NOTE_PREFIX):
+            current.note = line.removeprefix(NOTE_PREFIX).strip()
         elif match := _HUNK_HEADER.match(line):
             hunk, index = _read_hunk(line, match, lines, index)
             current.hunks.append(hunk)
@@ -135,7 +160,12 @@ def _finish(draft: _FileDraft) -> FileChange:
     else:
         path, old_path, change_type = draft.new_path, None, "modified"
     return FileChange(
-        path=path, old_path=old_path, change_type=change_type, hunks=tuple(draft.hunks), binary=draft.binary
+        path=path,
+        old_path=old_path,
+        change_type=change_type,
+        hunks=tuple(draft.hunks),
+        binary=draft.binary,
+        note=draft.note,
     )
 
 

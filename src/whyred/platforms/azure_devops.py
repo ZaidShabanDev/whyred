@@ -31,6 +31,10 @@ class AzureDevOpsError(RuntimeError):
     """A call to Azure DevOps failed. The message says why and what to check; it never holds the token."""
 
 
+class ResponseTooLargeError(AzureDevOpsError):
+    """The answer was bigger than the caller's limit, so whyred stopped reading it."""
+
+
 class AzureDevOpsClient:
     """A REST client for one Azure DevOps project: GET only, except send_comment, which writes PR comments."""
 
@@ -87,35 +91,49 @@ class AzureDevOpsClient:
                 self._check(response, path)
                 if "json" in response.headers.get("content-type", ""):
                     return _cut_text(_lines_from_json(response.read()), max_bytes)
-                chunks: list[bytes] = []
-                size = 0
-                for chunk in response.iter_bytes():
-                    chunks.append(chunk)
-                    size += len(chunk)
-                    if size > max_bytes:
-                        break
+                body = _read_at_most(response, max_bytes)
         except httpx.TransportError as error:
             raise self._unreachable(error) from error
-        return _cut_text(b"".join(chunks).decode("utf-8", errors="replace"), max_bytes)
+        return _cut_text(body.decode("utf-8", errors="replace"), max_bytes)
+
+    def get_limited_json(self, path: str, max_bytes: int, params: dict[str, Any]) -> Any | None:
+        """Read a JSON answer of at most max_bytes. None when the server answers 404 (nothing there).
+
+        params is a dict, not keywords, because the Items API has a query parameter called path.
+        """
+        try:
+            with self._http.stream(
+                "GET", path, params=_with_version(params), headers={"Accept": "application/json"}
+            ) as response:
+                if response.status_code == 404:
+                    return None
+                self._check(response, path)
+                if "json" not in response.headers.get("content-type", ""):
+                    raise _not_json(response, path)
+                body = _read_at_most(response, max_bytes)
+        except httpx.TransportError as error:
+            raise self._unreachable(error) from error
+        if len(body) > max_bytes:
+            raise ResponseTooLargeError(f"{path}: the answer is bigger than {max_bytes} bytes")
+        return json.loads(body)
 
     def _json(self, response: httpx.Response, path: str) -> Any:
         self._check(response, path)
         if "json" not in response.headers.get("content-type", ""):
-            raise AzureDevOpsError(
-                f"{path}: expected JSON but got {response.headers.get('content-type') or 'no content type'} "
-                "(often a sign-in page): the server did not accept the token"
-            )
+            raise _not_json(response, path)
         return response.json()
 
     def _check(self, response: httpx.Response, path: str) -> None:
         status = response.status_code
-        about_comments = "/pullRequests/" in path
+        about_comments = "/threads" in path
+        about_code = path.startswith("git/")
         if status in (401, 403):
-            needed = (
-                "Pull Request Threads (Read & write), or for a build identity 'Contribute to pull requests'"
-                if about_comments
-                else "Build (Read)"
-            )
+            if about_comments:
+                needed = "Pull Request Threads (Read & write), or for a build identity 'Contribute to pull requests'"
+            elif about_code:
+                needed = "Code (Read), or for a build identity Read on the repository"
+            else:
+                needed = "Build (Read)"
             raise AzureDevOpsError(
                 f"{path}: HTTP {status}: the server did not accept the token. Check that it is valid and has "
                 f"{needed} on project {self._project!r}."
@@ -127,7 +145,7 @@ class AzureDevOpsClient:
                 "Check WHYRED_ADO_COLLECTION_URL."
             )
         if status == 404:
-            what = "pull request ID, that the token may read the repository" if about_comments else "build ID"
+            what = "pull request ID, that the token may read the repository" if about_code else "build ID"
             raise AzureDevOpsError(
                 f"{path}: HTTP 404: not found. Check the {what}, WHYRED_ADO_PROJECT ({self._project!r}) "
                 "and WHYRED_ADO_COLLECTION_URL."
@@ -155,6 +173,7 @@ class AzureDevOpsPlatform:
         self._client = client
         self._max_download_bytes = max_download_bytes
         self.downloaded_bytes = 0
+        self.warnings: list[str] = []
 
     @classmethod
     def from_settings(cls, settings: AdoSettings, transport: httpx.BaseTransport | None = None) -> Self:
@@ -167,15 +186,41 @@ class AzureDevOpsPlatform:
         self._client.close()
 
     def fetch_build(self, build_id: int) -> BuildData:
-        """Read one build. Logs are downloaded only for the tasks of failed jobs, failed tasks first, up to the limit."""
+        """Read one build. Logs are downloaded only for the tasks of failed jobs, failed tasks first, up to the limit.
+
+        The pull request's changes and the repository's files are read later, while the platform is open.
+        A problem reading the pull request becomes a warning, so the logs still get explained.
+        """
+        # Imported here because azure_devops_repo imports this module.
+        from whyred.platforms.azure_devops_repo import AzurePullRequestChanges, AzureRepositoryFiles
+
+        self.warnings = []
         build = self._client.get_json(f"build/builds/{build_id}")
         timeline = self._client.get_json(f"build/builds/{build_id}/timeline")
         jobs, logs_to_fetch = _jobs_from_timeline(timeline.get("records") or [])
         logs = self._download_logs(build_id, logs_to_fetch)
+        info = _build_info(build)
+
+        commit = build.get("sourceVersion") if isinstance(build.get("sourceVersion"), str) else None
+        repository = build.get("repository") or {}
+        sources = None
+        if str(repository.get("type") or "").lower() == "tfsgit" and isinstance(repository.get("id"), str) and commit:
+            sources = AzureRepositoryFiles(self._client, repository["id"], commit)
+        changes = None
+        try:
+            pull_request = _pull_request(build, None)
+            if pull_request is not None:
+                changes = AzurePullRequestChanges.read(self._client, pull_request, commit)
+                info["target_branch"] = changes.target_branch
+        except AzureDevOpsError as error:
+            self.warnings.append(f"the pull request's changes could not be read: {error}")
+
         return BuildData(
-            data={"build": _build_info(build), "jobs": jobs},
+            data={"build": info, "jobs": jobs},
             logs=logs,
             extra_files={"api/build.json": _redacted_json(build), "api/timeline.json": _redacted_json(timeline)},
+            pull_request=changes,
+            sources=sources,
         )
 
     def post_comment(
@@ -261,7 +306,7 @@ def _build_info(build: dict[str, Any]) -> dict[str, Any]:
         "build_number": _clean(build.get("buildNumber")) or str(build.get("id", "unknown")),
         "reason": _clean(build.get("reason")) or "unknown",
         "source_branch": branch,
-        # The target branch is not on the build; Day 11b reads it from the pull request.
+        # The target branch is not on the build; fetch_build reads it from the pull request.
         "target_branch": None,
         "pull_request_id": int(pull_request[1]) if pull_request else None,
         "commit": _clean(build.get("sourceVersion")),
@@ -361,6 +406,25 @@ def _cut_text(text: str, max_bytes: int) -> tuple[str, int, bool]:
     kept = data[:max_bytes].decode("utf-8", errors="ignore")
     kept = kept[: kept.rfind("\n") + 1]
     return kept, max_bytes, True
+
+
+def _read_at_most(response: httpx.Response, max_bytes: int) -> bytes:
+    """Read the body, stopping after the first chunk that goes past max_bytes."""
+    chunks: list[bytes] = []
+    size = 0
+    for chunk in response.iter_bytes():
+        chunks.append(chunk)
+        size += len(chunk)
+        if size > max_bytes:
+            break
+    return b"".join(chunks)
+
+
+def _not_json(response: httpx.Response, path: str) -> AzureDevOpsError:
+    return AzureDevOpsError(
+        f"{path}: expected JSON but got {response.headers.get('content-type') or 'no content type'} "
+        "(often a sign-in page): the server did not accept the token"
+    )
 
 
 def _lines_from_json(body: bytes) -> str:

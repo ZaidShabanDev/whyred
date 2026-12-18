@@ -1,11 +1,11 @@
 import json
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import count
 from pathlib import Path
 from typing import Any
 
-from whyred.changes import FileChange, parse_unified_diff
+from whyred.changes import FileChange, PullRequestChanges, parse_unified_diff
 from whyred.logs import LogLine, parse_log
 from whyred.redact import redact
 from whyred.sources import FolderSourceFiles, SourceFiles
@@ -14,6 +14,8 @@ from whyred.sources import FolderSourceFiles, SourceFiles
 FAILED_RESULTS = frozenset({"failed", "canceled", "abandoned"})
 DEFAULT_PIPELINE_FILE = "azure-pipelines.yml"
 MAX_DIFF_BYTES = 5_000_000
+MAX_SAVED_DIFF_FILES = 100
+SAVED_DIFF_FILE = "pr.diff"
 
 
 class BuildLoadError(ValueError):
@@ -64,6 +66,7 @@ class BuildRecord:
     """One failed build as the agent's tools see it: redacted text only, never a test's expected answer.
 
     changes is None when there is no pull request diff; sources is None when no repository files are available.
+    changes_note warns that the changes may not match the build.
     """
 
     info: BuildInfo
@@ -71,6 +74,14 @@ class BuildRecord:
     changes: tuple[FileChange, ...] | None = None
     sources: SourceFiles | None = None
     pipeline_file: str | None = None
+    changes_note: str | None = None
+    diff_loader: Callable[[FileChange], FileChange] | None = field(default=None, compare=False, repr=False)
+
+    def with_lines(self, change: FileChange) -> FileChange:
+        """The change with its changed lines, downloading them now if they were not loaded yet."""
+        if change.loaded or self.diff_loader is None:
+            return change
+        return self.diff_loader(change)
 
     def tasks_with_logs(self) -> list[tuple[JobRecord, TaskRecord]]:
         return [(job, task) for job in self.jobs for task in job.tasks if task.log is not None]
@@ -111,18 +122,41 @@ class BuildData:
     """A build in the saved-folder format, held in memory: build.json's content and each log's text.
 
     A platform fetcher returns this with every text already redacted, so a saved copy never holds a secret.
+    pull_request and sources read from the server while they are used, so use them before the platform closes.
     """
 
     data: dict[str, Any]
     logs: dict[str, str]
     extra_files: dict[str, str] = field(default_factory=dict)
+    pull_request: PullRequestChanges | None = None
+    sources: SourceFiles | None = None
 
     def to_record(self) -> BuildRecord:
-        return _record_from_data(self.data, read_log=lambda relative_path: _log_from(self.logs, relative_path))
+        record = _record_from_data(
+            self.data, read_log=lambda relative_path: _log_from(self.logs, relative_path), sources=self.sources
+        )
+        if self.pull_request is None:
+            return record
+        return replace(
+            record,
+            changes=self.pull_request.files,
+            changes_note=self.pull_request.note,
+            diff_loader=self.pull_request.load,
+        )
 
     def save(self, folder: Path) -> None:
-        """Write build.json, the logs and the extra files, so load_build_folder can read the folder back."""
-        files = {"build.json": json.dumps(self.data, indent=2, ensure_ascii=False) + "\n"}
+        """Write build.json, the logs, pr.diff and the extra files, so load_build_folder can read the folder back.
+
+        Repository files are not saved; give a checkout with --repo-dir to read them later.
+        """
+        data = dict(self.data)
+        files: dict[str, str] = {}
+        if self.pull_request is not None:
+            files[SAVED_DIFF_FILE] = self.pull_request.unified_diff(MAX_SAVED_DIFF_FILES)
+            data["diff"] = SAVED_DIFF_FILE
+            if self.pull_request.note:
+                data["changes_note"] = self.pull_request.note
+        files["build.json"] = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
         files.update(self.logs)
         files.update(self.extra_files)
         for relative_path, text in files.items():
@@ -144,7 +178,14 @@ def _record_from_data(
     log_ids = count(1)
     jobs = tuple(_load_job(job, log_ids, read_log) for job in _list(data, "jobs", "build.json"))
     pipeline_file = _optional_text(data, "pipeline_file") or (DEFAULT_PIPELINE_FILE if sources is not None else None)
-    return BuildRecord(info=info, jobs=jobs, changes=changes, sources=sources, pipeline_file=pipeline_file)
+    return BuildRecord(
+        info=info,
+        jobs=jobs,
+        changes=changes,
+        sources=sources,
+        pipeline_file=pipeline_file,
+        changes_note=_optional_text(data, "changes_note") if changes is not None else None,
+    )
 
 
 def _log_from(logs: Mapping[str, str], relative_path: str) -> str:
