@@ -66,7 +66,7 @@ class RepoTools:
         if not changes:
             return "The pull request changes no files."
         if path is None or not path.strip():
-            return _change_list(changes, self._build.info.pull_request_id)
+            return _change_list(changes, self._build.info.pull_request_id, self._build.changes_note)
 
         try:
             wanted = clean_repo_path(path)
@@ -82,7 +82,7 @@ class RepoTools:
                 f"{wanted} is not in the pull request's changes. Changed files: {shown}{more}. "
                 "To read a file that did not change, use read_repo_file."
             )
-        return _file_diff(change)
+        return _file_diff(self._build.with_lines(change), self._build.changes_note)
 
     def _read(self, path: str, start_line: int, end_line: int) -> str:
         try:
@@ -113,9 +113,10 @@ class RepoTools:
         return "\n".join(output)
 
 
-def _change_list(changes: tuple[FileChange, ...], pull_request_id: int | None) -> str:
+def _change_list(changes: tuple[FileChange, ...], pull_request_id: int | None, note: str | None = None) -> str:
     who = f"Pull request {pull_request_id}" if pull_request_id is not None else "The pull request"
-    output = [f"{who} changes {len(changes)} file(s):"]
+    output = [f"Note: {note}"] if note else []
+    output.append(f"{who} changes {len(changes)} file(s):")
     for change in changes[:MAX_FILES_LISTED]:
         output.append(f"  {change.change_type:<8} {_describe_path(change)}{_counts(change)}")
     if len(changes) > MAX_FILES_LISTED:
@@ -124,8 +125,12 @@ def _change_list(changes: tuple[FileChange, ...], pull_request_id: int | None) -
     return "\n".join(output)
 
 
-def _file_diff(change: FileChange) -> str:
+def _file_diff(change: FileChange, note: str | None = None) -> str:
     header = f"{_describe_path(change)}, {change.change_type}{_counts(change)}:"
+    if note:
+        header = f"Note: {note}\n{header}"
+    if change.note:
+        return f"{header}\n{change.note}"
     if change.binary:
         return f"{header}\nThis is a binary file; there are no lines to show."
     if not change.hunks:
@@ -164,4 +169,8 @@ def _describe_path(change: FileChange) -> str:
 
 
 def _counts(change: FileChange) -> str:
-    return " (binary)" if change.binary else f" (+{change.added} -{change.removed})"
+    if change.binary:
+        return " (binary)"
+    if not change.loaded or change.note:
+        return ""
+    return f" (+{change.added} -{change.removed})"

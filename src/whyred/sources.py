@@ -82,10 +82,14 @@ def clean_repo_path(raw_path: str) -> str:
         if ":" in part:
             raise SourceFileError(f"{raw_path!r} is not a valid repository path (':' is not allowed)")
 
-    name = parts[-1].lower()
-    if name in SECRET_FILE_NAMES or name.startswith(".env.") or Path(name).suffix in SECRET_FILE_SUFFIXES:
+    if is_secret_file(parts[-1]):
         raise SourceFileError(f"whyred does not read key or secret files such as {parts[-1]}")
     return "/".join(parts)
+
+
+def is_secret_file(path: str) -> bool:
+    name = path.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name in SECRET_FILE_NAMES or name.startswith(".env.") or Path(name).suffix in SECRET_FILE_SUFFIXES
 
 
 def read_source_file(sources: SourceFiles | None, raw_path: str) -> SourceFile:

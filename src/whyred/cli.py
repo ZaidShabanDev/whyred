@@ -421,16 +421,21 @@ def run_fetch(build_id: int, output: Path | None, transport: httpx.BaseTransport
     try:
         with AzureDevOpsPlatform.from_settings(settings, transport) as platform:
             build_data = platform.fetch_build(build_id)
+            build = build_data.to_record()
+            # Saving downloads the pull request's diffs, so it must happen while the platform is open.
+            build_data.save(output)
             downloaded = platform.downloaded_bytes
-        build = build_data.to_record()
+            warnings = platform.warnings
     except (AzureDevOpsError, BuildLoadError) as error:
         return _fail("fetch", str(error), exit_code=1)
 
-    build_data.save(output)
     budget = LogBudget(UNLIMITED_BYTES)
     _write_stdout(LogTools(build, budget).list_failed_jobs() + "\n")
+    for warning in warnings:
+        print(f"whyred fetch: warning: {_safe_to_print(warning)}", file=sys.stderr)
+    changes = f", {len(build.changes)} changed file(s) in pr.diff" if build.changes is not None else ""
     print(
-        f"Saved to {output} ({downloaded} bytes of logs downloaded, limit {settings.max_download_bytes}).\n"
+        f"Saved to {output} ({downloaded} bytes of logs downloaded, limit {settings.max_download_bytes}{changes}).\n"
         f"Next: uv run whyred inspect --build {output}",
         file=sys.stderr,
     )
