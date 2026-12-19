@@ -40,6 +40,7 @@ DELETED = "old/readme.txt"
 IMAGE = "Sonic.Web/logo.png"
 KEY_FILE = "certs/signing.pfx"
 CONTROLLER = "Sonic.Web/Controllers/ExportController.cs"
+PIPELINE = "build/sonic-ci.yml"
 
 
 def job_class(name: str) -> str:
@@ -99,6 +100,7 @@ class FakeServer:
         } | pull_request_changes
         self.page_size = page_size
         self.wrap_items = wrap_items
+        self.definition: dict | None = {"id": 4, "name": "Sonic-CI", "process": {"type": 2, "yamlFilename": PIPELINE}}
         self.failing: dict[str, int] = {}
         self.requests: list[httpx.Request] = []
 
@@ -114,6 +116,8 @@ class FakeServer:
         log = re.fullmatch(r"build/builds/812/logs/(\d+)", path)
         if log and (API_DIR / "logs" / f"{log[1]}.log").is_file():
             return httpx.Response(200, text=(API_DIR / "logs" / f"{log[1]}.log").read_text(encoding="utf-8"))
+        if path == "build/definitions/4" and self.definition is not None:
+            return httpx.Response(200, json=self.definition)
         if path == "git/pullrequests/57":
             return httpx.Response(200, json=self.pull_request)
         if path == REPO_PREFIX + "pullRequests/57/iterations":
@@ -443,6 +447,52 @@ def test_a_saved_build_keeps_the_changes_note(tmp_path):
         build_data.save(tmp_path)
 
     assert load_build_folder(tmp_path).changes_note == CHANGED_AFTER_BUILD
+
+
+# ---------- the pipeline's YAML file ----------
+
+
+@pytest.mark.parametrize("file_name", [PIPELINE, f"/{PIPELINE}", PIPELINE.replace("/", "\\")])
+def test_the_pipeline_file_comes_from_the_build_definition(file_name):
+    fake = FakeServer()
+    fake.definition["process"]["yamlFilename"] = file_name
+
+    with fetched(fake) as (platform, build_data):
+        record = build_data.to_record()
+
+    assert record.pipeline_file == PIPELINE
+    assert platform.warnings == []
+
+
+@pytest.mark.parametrize("definition", [None, {"id": 4, "process": {"type": 1}}])
+def test_without_a_yaml_file_name_whyred_keeps_its_guess(definition):
+    fake = FakeServer()
+    fake.definition = definition
+
+    with fetched(fake) as (platform, build_data):
+        record = build_data.to_record()
+
+    assert record.pipeline_file == "azure-pipelines.yml"
+    assert platform.warnings == []
+
+
+def test_a_definition_that_cannot_be_read_becomes_a_warning():
+    fake = FakeServer()
+    fake.failing["build/definitions/4"] = 401
+
+    with fetched(fake) as (platform, build_data):
+        record = build_data.to_record()
+
+    assert record.pipeline_file == "azure-pipelines.yml"
+    assert len(platform.warnings) == 1
+    assert "YAML file name could not be read" in platform.warnings[0]
+
+
+def test_a_saved_build_keeps_the_pipeline_file(tmp_path):
+    with fetched(FakeServer()) as (_, build_data):
+        build_data.save(tmp_path)
+
+    assert load_build_folder(tmp_path).pipeline_file == PIPELINE
 
 
 @pytest.fixture

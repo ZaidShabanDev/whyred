@@ -6,16 +6,17 @@ from urllib.parse import quote
 
 import httpx
 
-from whyred.build import FAILED_RESULTS, BuildData
+from whyred.build import DEFAULT_PIPELINE_FILE, FAILED_RESULTS, BuildData
 from whyred.config import AdoSettings
 from whyred.platforms.azure_devops_comments import PullRequest, create_thread, find_own_comment, update_comment
-from whyred.platforms.base import PostedComment
+from whyred.platforms.base import PlatformError, PostedComment
 from whyred.redact import redact
 
 # Documented for every Azure DevOps Server 2022 release; see docs/Azure_DevOps_Integration/.
 API_VERSION = "7.0"
 REQUEST_TIMEOUT_SECONDS = 30
 MAX_ERROR_CHARS = 300
+MAX_DEFINITION_BYTES = 1_000_000
 LOG_CUT_LINE = "[whyred: the rest of this log was not downloaded, because the download limit of {limit} bytes is reached]"
 LOG_SKIPPED_MESSAGE = "[whyred] this task's log was not downloaded, because the download limit of {limit} bytes is reached"
 _PULL_REQUEST_BRANCH = re.compile(r"^refs/pull/(\d+)/merge$")
@@ -27,7 +28,7 @@ _ALLOWED_WRITES = {
 }
 
 
-class AzureDevOpsError(RuntimeError):
+class AzureDevOpsError(PlatformError):
     """A call to Azure DevOps failed. The message says why and what to check; it never holds the token."""
 
 
@@ -215,8 +216,12 @@ class AzureDevOpsPlatform:
         except AzureDevOpsError as error:
             self.warnings.append(f"the pull request's changes could not be read: {error}")
 
+        data: dict[str, Any] = {"build": info, "jobs": jobs}
+        pipeline_file = self._pipeline_file(build) if sources is not None else None
+        if pipeline_file:
+            data["pipeline_file"] = pipeline_file
         return BuildData(
-            data={"build": info, "jobs": jobs},
+            data=data,
             logs=logs,
             extra_files={"api/build.json": _redacted_json(build), "api/timeline.json": _redacted_json(timeline)},
             pull_request=changes,
@@ -239,6 +244,29 @@ class AzureDevOpsPlatform:
         if not dry_run:
             update_comment(self._client, pull_request, own, comment)
         return PostedComment(pull_request.number, own.thread_id, updated=True)
+
+    def _pipeline_file(self, build: dict[str, Any]) -> str | None:
+        """The pipeline's YAML file from its definition; None for a classic pipeline or a deleted definition.
+
+        `process.yamlFilename` is not documented; see docs/Azure_DevOps_Integration/, section 5.
+        """
+        definition_id = (build.get("definition") or {}).get("id")
+        if not isinstance(definition_id, int):
+            return None
+        try:
+            definition = self._client.get_limited_json(
+                f"build/definitions/{definition_id}", MAX_DEFINITION_BYTES, {}
+            )
+        except (AzureDevOpsError, ValueError) as error:
+            self.warnings.append(
+                f"the pipeline's YAML file name could not be read, so whyred guesses {DEFAULT_PIPELINE_FILE}: {error}"
+            )
+            return None
+        process = definition.get("process") if isinstance(definition, dict) else None
+        file_name = _clean(process.get("yamlFilename")) if isinstance(process, dict) else None
+        if file_name is None:
+            return None
+        return file_name.replace("\\", "/").lstrip("/") or None
 
     def _download_logs(self, build_id: int, logs_to_fetch: list[_LogToFetch]) -> dict[str, str]:
         logs: dict[str, str] = {}
