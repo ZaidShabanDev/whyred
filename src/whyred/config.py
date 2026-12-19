@@ -103,6 +103,17 @@ def load_ado_settings(environ: Mapping[str, str] | None = None) -> AdoSettings:
     )
 
 
+def load_pipeline_build_id(environ: Mapping[str, str] | None = None) -> int:
+    """The ID of the build this pipeline job belongs to, from the predefined variable Build.BuildId."""
+    env = os.environ if environ is None else environ
+    raw = _text(env, "BUILD_BUILDID")
+    if raw is None:
+        raise SettingsError("give --build-id, or run inside a pipeline, where BUILD_BUILDID is set")
+    if not raw.isdigit() or int(raw) == 0:
+        raise SettingsError(f"BUILD_BUILDID must be a build ID, not {raw!r}")
+    return int(raw)
+
+
 def _text(env: Mapping[str, str], name: str) -> str | None:
     value = env.get(name, "").strip()
     return value or None

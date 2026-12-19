@@ -13,18 +13,26 @@ from whyred import __version__
 from whyred.agent import Investigation, investigate
 from whyred.budget import LogBudget
 from whyred.build import BuildLoadError, load_build_folder
-from whyred.config import AdoSettings, Settings, SettingsError, load_ado_settings, load_settings
+from whyred.config import (
+    AdoSettings,
+    Settings,
+    SettingsError,
+    load_ado_settings,
+    load_pipeline_build_id,
+    load_settings,
+)
 from whyred.explanation import Explanation
 from whyred.log_tools import MAX_LINES_PER_READ, LogTools
 from whyred.logs import ErrorFinding, LogLine, find_first_error, parse_log
 from whyred.models import check_model
 from whyred.platforms.azure_devops import AzureDevOpsError, AzureDevOpsPlatform
 from whyred.platforms.azure_devops_comments import disarm_logging_commands, save_build_summary
-from whyred.platforms.base import PostedComment
+from whyred.platforms.base import PlatformError, PostedComment
 from whyred.prompts import new_data_tag
 from whyred.redact import RedactionResult, redact
 from whyred.render import render_comment
 from whyred.repo_tools import RepoTools
+from whyred.run import RunResult, run_build
 
 LOG_SUFFIXES = {".log", ".txt"}
 DEFAULT_FETCH_DIR = "real_logs"
@@ -157,6 +165,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="post on this pull request of the build's repository instead of the build's own (for testing)",
     )
     post_command.add_argument("--send", action="store_true", help="really post; without it nothing is written")
+
+    run_command = commands.add_parser(
+        "run",
+        help="explain a failed build on Azure DevOps Server and post the comment (fetch, AI, post)",
+        description=(
+            "Read the build, let the AI agent find why it failed, and create or update whyred's comment on the "
+            "build's pull request. Without a pull request, the comment goes to the build summary (only inside a "
+            "pipeline). In a pipeline the build ID and the server come from the predefined variables, and a "
+            "problem of whyred's own becomes a warning, never a failed step. Settings: WHYRED_* (.env)."
+        ),
+    )
+    run_command.add_argument("--build-id", type=int, help="the build ID; default: BUILD_BUILDID, set in a pipeline")
+    run_command.add_argument(
+        "--dry-run", action="store_true", help="print the comment and what would be posted; write nothing"
+    )
     return parser
 
 
@@ -188,6 +211,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_fetch(args.build_id, args.output)
     if args.command == "post":
         return run_post(args.build_id, args.build, args.explanation, args.pull_request, args.send)
+    if args.command == "run":
+        return run_end_to_end(args.build_id, args.dry_run)
 
     parser.print_help()
     return 0
@@ -382,18 +407,100 @@ def _post_build_summary(build_id: int, comment: str, send: bool) -> None:
             "pipeline.\n"
         )
         return
+    _save_build_summary(build_id, comment)
+
+
+def _save_build_summary(build_id: int, comment: str) -> None:
     folder = Path(os.environ.get("AGENT_TEMPDIRECTORY") or tempfile.gettempdir())
-    # Not through _write_stdout: this is the one logging command the agent must run.
-    print(save_build_summary(comment, folder, build_id))
+    _print_logging_command(save_build_summary(comment, folder, build_id))
 
 
-def _describe_posted(posted: PostedComment, size: int, send: bool) -> str:
+def _describe_posted(posted: PostedComment, size: int, send: bool, how_to_send: str = "Add --send to post it.") -> str:
     where = f"pull request {posted.pull_request_id} ({size} characters)"
     if send:
         action = "Updated" if posted.updated else "Created"
         return f"{action} thread {posted.thread_id} on {where}.\n"
     action = f"update thread {posted.thread_id}" if posted.updated else "create a new thread"
-    return f"Dry run: would {action} on {where}. Add --send to post it.\n"
+    return f"Dry run: would {action} on {where}. {how_to_send}\n"
+
+
+def run_end_to_end(build_id: int | None, dry_run: bool = False, transport: httpx.BaseTransport | None = None) -> int:
+    _load_env_file()
+    try:
+        build_id = build_id if build_id is not None else load_pipeline_build_id()
+        settings = load_settings()
+        ado_settings = load_ado_settings()
+    except SettingsError as error:
+        return _run_problem(str(error), exit_code=2)
+    _warn_about_plain_http("run", ado_settings)
+
+    try:
+        with AzureDevOpsPlatform.from_settings(ado_settings, transport) as platform:
+            result = run_build(platform, build_id, settings, dry_run)
+            warnings = platform.warnings
+    except (PlatformError, BuildLoadError) as error:
+        return _run_problem(str(error), exit_code=1)
+    except Exception as error:
+        # A bug must not turn the step red either; outside a pipeline the traceback is more useful.
+        if not _in_pipeline():
+            raise
+        return _run_problem(redact(f"unexpected {type(error).__name__}: {error}").text, exit_code=1)
+
+    for warning in warnings:
+        print(f"whyred run: warning: {_safe_to_print(warning)}", file=sys.stderr)
+    if result is None:
+        _write_stdout(f"Build {build_id} has no failed job, so there is nothing to explain.\n")
+        return 0
+
+    print(_describe_investigation(result.investigation, settings), file=sys.stderr)
+    if result.post_error is not None:
+        _write_stdout(result.comment)
+        return _run_problem(f"the comment could not be posted, so it is printed above: {result.post_error}", 1)
+    _report_run(build_id, result, dry_run)
+    if result.model_error is not None:
+        message = f"the AI model could not be used, so the comment holds the no-AI answer: {result.model_error}"
+        return _run_problem(f"{message}\n{_model_hint(settings)}", exit_code=1)
+    return 0
+
+
+def _report_run(build_id: int, result: RunResult, dry_run: bool) -> None:
+    size = len(result.comment)
+    if dry_run:
+        _write_stdout(result.comment)
+        if result.posted is None:
+            message = (
+                f"Dry run: build {build_id} has no pull request; a real run in a pipeline writes the build summary.\n"
+            )
+        else:
+            message = _describe_posted(result.posted, size, send=False, how_to_send="Leave out --dry-run to post it.")
+        sys.stderr.write(message)
+    elif result.posted is not None:
+        _write_stdout(_describe_posted(result.posted, size, send=True))
+    elif _in_pipeline():
+        _save_build_summary(build_id, result.comment)
+    else:
+        _write_stdout(result.comment)
+        sys.stderr.write(
+            f"Build {build_id} has no pull request, and the build summary needs a pipeline, so the comment is printed "
+            "above.\n"
+        )
+
+
+def _run_problem(message: str, exit_code: int) -> int:
+    """Outside a pipeline: an error and the exit code. Inside: a warning and an orange step, never a red one."""
+    _fail("run", message, exit_code)
+    if not _in_pipeline():
+        return exit_code
+    one_line = " ".join(_safe_to_print(message).split())
+    _print_logging_command(f"##vso[task.logissue type=warning]whyred could not finish its job: {one_line}")
+    _print_logging_command("##vso[task.complete result=SucceededWithIssues;]whyred finished with a problem")
+    return 0
+
+
+def _print_logging_command(command: str) -> None:
+    # Not through _write_stdout, which breaks every ##vso[; the console may not be UTF-8.
+    encoding = sys.stdout.encoding or "utf-8"
+    print(command.encode(encoding, errors="replace").decode(encoding))
 
 
 def _render_files(build_dir: Path, explanation_file: Path) -> str:
