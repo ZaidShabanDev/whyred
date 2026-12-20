@@ -647,6 +647,9 @@ def _format_duration(duration: timedelta) -> str:
 
 
 def _load_env_file() -> None:
+    # In a pipeline a .env in the workspace may come from the PR's code, and could point the token elsewhere.
+    if _in_pipeline():
+        return
     # Real environment variables win over .env; search starts at the current folder, not the package folder.
     load_dotenv(find_dotenv(usecwd=True), override=False)
 

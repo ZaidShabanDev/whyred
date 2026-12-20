@@ -1,0 +1,31 @@
+# Test pipeline for the whyred template: one job fails on purpose, then whyred explains it.
+# Copy into a test repository, create a pipeline from it, and run it on a branch.
+# First run with dryRun: true (prints the comment, writes nothing), then set it to false.
+
+trigger: none
+
+resources:
+  repositories:
+    - repository: whyred
+      type: git
+      name: Tools/whyred # the project/repository that holds the whyred mirror
+      ref: refs/heads/main # the branch or tag of whyred to use
+
+pool:
+  name: Default # a pool with Windows agents that have uv
+
+jobs:
+  - job: Build
+    steps:
+      - checkout: none
+      - script: |
+          echo Restoring packages
+          echo error CS0246: The type or namespace name 'OrderExporter' could not be found
+          exit 1
+        displayName: Build that fails on purpose
+
+  - template: templates/azure-devops/whyred-job.yml@whyred
+    parameters:
+      dependsOn: [Build]
+      dryRun: true
+      awsRegion: us-west-2

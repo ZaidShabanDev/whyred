@@ -1,0 +1,88 @@
+# whyred as the last stage of a multi-stage pipeline: runs only when a stage it depends on failed.
+# A job's failed() sees only jobs in its own stage, so a stage pipeline needs this file, not whyred-job.yml.
+#
+#   stages:
+#     - stage: Build
+#       ...
+#     - template: templates/azure-devops/whyred-stage.yml@whyred
+#       parameters:
+#         dependsOn: [Build]
+#
+# Every parameter except dependsOn and stageName is passed to whyred-job.yml; see that file.
+
+parameters:
+  # Stage name, or list of stage names, whose failure whyred explains.
+  - name: dependsOn
+    type: object
+  - name: stageName
+    type: string
+    default: whyred
+  - name: whyredRepository
+    type: string
+    default: whyred
+  - name: pool
+    type: object
+    default: ''
+  - name: timeoutInMinutes
+    type: number
+    default: 15
+  - name: provider
+    type: string
+    default: bedrock
+    values: [bedrock, anthropic]
+  - name: modelId
+    type: string
+    default: ''
+  - name: awsRegion
+    type: string
+    default: ''
+  - name: maxToolCalls
+    type: string
+    default: ''
+  - name: maxLogBytes
+    type: string
+    default: ''
+  - name: timeoutSeconds
+    type: string
+    default: ''
+  - name: maxTotalTokens
+    type: string
+    default: ''
+  - name: maxDownloadBytes
+    type: string
+    default: ''
+  - name: env
+    type: object
+    default: {}
+  - name: dryRun
+    type: boolean
+    default: false
+  - name: uv
+    type: string
+    default: uv
+
+stages:
+  - stage: ${{ parameters.stageName }}
+    displayName: whyred
+    dependsOn: ${{ parameters.dependsOn }}
+    condition: failed()
+    jobs:
+      # Alone in its stage: no other job to wait for, so it runs whenever the stage runs.
+      - template: whyred-job.yml
+        parameters:
+          dependsOn: []
+          condition: succeeded()
+          whyredRepository: ${{ parameters.whyredRepository }}
+          pool: ${{ parameters.pool }}
+          timeoutInMinutes: ${{ parameters.timeoutInMinutes }}
+          provider: ${{ parameters.provider }}
+          modelId: ${{ parameters.modelId }}
+          awsRegion: ${{ parameters.awsRegion }}
+          maxToolCalls: ${{ parameters.maxToolCalls }}
+          maxLogBytes: ${{ parameters.maxLogBytes }}
+          timeoutSeconds: ${{ parameters.timeoutSeconds }}
+          maxTotalTokens: ${{ parameters.maxTotalTokens }}
+          maxDownloadBytes: ${{ parameters.maxDownloadBytes }}
+          env: ${{ parameters.env }}
+          dryRun: ${{ parameters.dryRun }}
+          uv: ${{ parameters.uv }}
