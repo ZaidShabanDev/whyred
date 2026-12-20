@@ -1,0 +1,116 @@
+# whyred as the last job of a pipeline: runs only when a job it depends on failed, explains the failure,
+# and posts (or updates) one comment on the pull request. Setup: templates/azure-devops/README.md
+#
+#   resources:
+#     repositories:
+#       - repository: whyred
+#         type: git
+#         name: Tools/whyred
+#         ref: refs/tags/v0.1.0
+#
+#   jobs:
+#     - job: Build
+#       ...
+#     - template: templates/azure-devops/whyred-job.yml@whyred
+#       parameters:
+#         dependsOn: [Build]
+
+parameters:
+  # Job name, or list of job names, whose failure whyred explains. Jobs run in parallel unless they depend on each other.
+  - name: dependsOn
+    type: object
+  # failed(): only after a failure, so green builds cost nothing.
+  - name: condition
+    type: string
+    default: failed()
+  - name: jobName
+    type: string
+    default: whyred
+  # Alias of the whyred repository in resources.repositories; the job checks out whyred's code from it.
+  - name: whyredRepository
+    type: string
+    default: whyred
+  # Empty: the pipeline's pool. Otherwise a pool name or a pool mapping (name, demands).
+  - name: pool
+    type: object
+    default: ''
+  - name: timeoutInMinutes
+    type: number
+    default: 15
+  - name: provider
+    type: string
+    default: bedrock
+    values: [bedrock, anthropic]
+  # Empty: whyred's default model for the provider.
+  - name: modelId
+    type: string
+    default: ''
+  - name: awsRegion
+    type: string
+    default: ''
+  # Agent limits. Empty: whyred's defaults (see .env.example).
+  - name: maxToolCalls
+    type: string
+    default: ''
+  - name: maxLogBytes
+    type: string
+    default: ''
+  - name: timeoutSeconds
+    type: string
+    default: ''
+  - name: maxTotalTokens
+    type: string
+    default: ''
+  - name: maxDownloadBytes
+    type: string
+    default: ''
+  # Extra environment variables for whyred, e.g. secret AWS keys from a variable group: { AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID) }
+  - name: env
+    type: object
+    default: {}
+  # true: print the comment in the job log and write nothing (for the first test run).
+  - name: dryRun
+    type: boolean
+    default: false
+  # How to start uv on the agent, e.g. a full path when uv is not on PATH.
+  - name: uv
+    type: string
+    default: uv
+
+jobs:
+  - job: ${{ parameters.jobName }}
+    displayName: whyred - explain the failure
+    dependsOn: ${{ parameters.dependsOn }}
+    condition: ${{ parameters.condition }}
+    # whyred also exits 0 on its own problems (decision #42); this covers a broken agent or uv install.
+    continueOnError: true
+    timeoutInMinutes: ${{ parameters.timeoutInMinutes }}
+    ${{ if parameters.pool }}:
+      pool: ${{ parameters.pool }}
+    steps:
+      # Only whyred's own code: the PR's files are read through the REST API, never from a checkout.
+      - checkout: ${{ parameters.whyredRepository }}
+        path: whyred
+        fetchDepth: 1
+        clean: true
+
+      # script: cmd.exe on Windows, bash on Linux. Not PowerShell 5.1, which may turn whyred's stderr into errors.
+      # --all-extras installs the Anthropic SDK too, so either provider works.
+      - displayName: whyred run
+        ${{ if eq(parameters.dryRun, true) }}:
+          script: ${{ parameters.uv }} run --locked --no-dev --all-extras whyred run --dry-run
+        ${{ if ne(parameters.dryRun, true) }}:
+          script: ${{ parameters.uv }} run --locked --no-dev --all-extras whyred run
+        workingDirectory: $(Pipeline.Workspace)/whyred
+        env:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+          WHYRED_PROVIDER: ${{ parameters.provider }}
+          WHYRED_MODEL_ID: ${{ parameters.modelId }}
+          WHYRED_MAX_TOOL_CALLS: ${{ parameters.maxToolCalls }}
+          WHYRED_MAX_LOG_BYTES: ${{ parameters.maxLogBytes }}
+          WHYRED_TIMEOUT_SECONDS: ${{ parameters.timeoutSeconds }}
+          WHYRED_MAX_TOTAL_TOKENS: ${{ parameters.maxTotalTokens }}
+          WHYRED_MAX_DOWNLOAD_BYTES: ${{ parameters.maxDownloadBytes }}
+          ${{ if ne(parameters.awsRegion, '') }}:
+            AWS_REGION: ${{ parameters.awsRegion }}
+          ${{ insert }}: ${{ parameters.env }}

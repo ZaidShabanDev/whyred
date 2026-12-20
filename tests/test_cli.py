@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 import sys
@@ -9,7 +10,7 @@ import pytest
 from whyred import __version__
 from whyred.agent import Investigation
 from whyred.budget import CUT_NOTE
-from whyred.cli import main
+from whyred.cli import _load_env_file, main
 from whyred.explanation import Explanation
 from whyred.models import ModelCheck
 
@@ -52,6 +53,32 @@ def test_module_runs_as_a_script():
 
     assert result.returncode == 0
     assert result.stdout.strip() == f"whyred {__version__}"
+
+
+@pytest.fixture
+def env_file_in_cwd(monkeypatch, tmp_path):
+    """A .env in the current folder that sets WHYRED_TEST_FROM_ENV_FILE; the variable is removed after the test."""
+    (tmp_path / ".env").write_text("WHYRED_TEST_FROM_ENV_FILE=from-env-file\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    # setenv first, so monkeypatch removes the value load_dotenv writes when the test ends.
+    monkeypatch.setenv("WHYRED_TEST_FROM_ENV_FILE", "placeholder")
+    monkeypatch.delenv("WHYRED_TEST_FROM_ENV_FILE")
+    monkeypatch.delenv("TF_BUILD", raising=False)
+    return monkeypatch
+
+
+def test_env_file_is_read_outside_a_pipeline(env_file_in_cwd):
+    _load_env_file()
+
+    assert os.environ.get("WHYRED_TEST_FROM_ENV_FILE") == "from-env-file"
+
+
+def test_env_file_is_never_read_inside_a_pipeline(env_file_in_cwd):
+    env_file_in_cwd.setenv("TF_BUILD", "True")
+
+    _load_env_file()
+
+    assert "WHYRED_TEST_FROM_ENV_FILE" not in os.environ
 
 
 def test_redact_file_writes_a_clean_copy_and_reports_counts(tmp_path, capsys):
