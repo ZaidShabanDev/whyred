@@ -1,10 +1,12 @@
 import asyncio
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 from whyred.budget import CUT_NOTE, LogBudget
 from whyred.build import load_build_folder
 from whyred.log_tools import MAX_LINES_PER_READ
-from whyred.repo_tools import MAX_DIFF_LINES_PER_FILE, RepoTools
+from whyred.repo_tools import MAX_DIFF_LINES_PER_FILE, TIME_LIMIT_MESSAGE, RepoTools
 
 SCENARIOS_DIR = Path(__file__).parent / "fixtures" / "azure_pipelines"
 COMPILE_ERROR = SCENARIOS_DIR / "compile_error"
@@ -249,14 +251,41 @@ def test_docstring_guidance_reaches_the_model():
     assert "Args:" not in read_description
 
 
-def test_strands_runs_read_repo_file():
-    agent_tool = tools_for().read_repo_file
+def run_through_strands(agent_tool, tool_input: dict, cancel: threading.Event) -> dict:
+    # Strands builds the tool context from the agent in the invocation state; a real agent always passes itself.
+    invocation_state = {"agent": SimpleNamespace(cancel_signal=cancel)}
 
     async def collect_events() -> list:
-        tool_use = {"toolUseId": "test-1", "name": agent_tool.tool_name, "input": {"path": CONTROLLER}}
-        return [event async for event in agent_tool.stream(tool_use, {})]
+        tool_use = {"toolUseId": "test-1", "name": agent_tool.tool_name, "input": tool_input}
+        return [event async for event in agent_tool.stream(tool_use, invocation_state)]
 
-    result = asyncio.run(collect_events())[-1]["tool_result"]
+    return asyncio.run(collect_events())[-1]["tool_result"]
+
+
+def test_strands_runs_read_repo_file():
+    result = run_through_strands(tools_for().read_repo_file, {"path": CONTROLLER}, threading.Event())
 
     assert result["status"] == "success"
     assert "29 |             var exporter = new OrderExporter(_db);" in result["content"][0]["text"]
+
+
+def test_repo_tools_do_not_run_after_the_time_limit():
+    cancel = threading.Event()
+    cancel.set()
+    tools = tools_for()
+
+    for agent_tool, tool_input in ((tools.read_repo_file, {"path": CONTROLLER}), (tools.get_pr_diff, {})):
+        result = run_through_strands(agent_tool, tool_input, cancel)
+
+        assert result["status"] == "success"
+        assert result["content"][0]["text"] == TIME_LIMIT_MESSAGE
+
+
+def test_a_cancelled_repo_tool_spends_no_budget():
+    budget = LogBudget(LARGE_BUDGET)
+    tools = RepoTools(load_build_folder(COMPILE_ERROR), budget)
+    cancelled = SimpleNamespace(cancel_signal=threading.Event())
+    cancelled.cancel_signal.set()
+
+    assert tools.read_repo_file(CONTROLLER, tool_context=cancelled) == TIME_LIMIT_MESSAGE
+    assert budget.used == 0

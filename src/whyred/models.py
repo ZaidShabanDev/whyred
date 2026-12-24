@@ -11,6 +11,9 @@ from strands.models.model import Model
 from whyred.config import Settings
 
 MAX_OUTPUT_TOKENS = 4096
+# Per model call. The deadline cannot abort a call that has no response yet, so this bounds the overrun.
+MODEL_READ_TIMEOUT_SECONDS = 60
+MODEL_TOTAL_ATTEMPTS = 2
 CHECK_PROMPT = "Reply with exactly this sentence and nothing else: whyred model check OK"
 
 
@@ -24,12 +27,17 @@ class ModelCheck:
 
 def build_model(settings: Settings) -> Model:
     """Create the Strands model provider that `settings` asks for."""
+    read_timeout = min(MODEL_READ_TIMEOUT_SECONDS, settings.timeout_seconds)
     if settings.provider == "anthropic":
         # Optional extra (`whyred[anthropic]`), so it is imported only when chosen.
         from strands.models.anthropic import AnthropicModel
 
         return AnthropicModel(
-            client_args={"api_key": settings.anthropic_api_key},
+            client_args={
+                "api_key": settings.anthropic_api_key,
+                "timeout": read_timeout,
+                "max_retries": MODEL_TOTAL_ATTEMPTS - 1,
+            },
             model_id=settings.model_id,
             max_tokens=MAX_OUTPUT_TOKENS,
         )
@@ -38,9 +46,9 @@ def build_model(settings: Settings) -> Model:
         "model_id": settings.model_id,
         "max_tokens": MAX_OUTPUT_TOKENS,
         "boto_client_config": BotocoreConfig(
-            retries={"max_attempts": 3, "mode": "standard"},
+            retries={"total_max_attempts": MODEL_TOTAL_ATTEMPTS, "mode": "standard"},
             connect_timeout=10,
-            read_timeout=settings.timeout_seconds,
+            read_timeout=read_timeout,
         ),
     }
     if settings.aws_region:
