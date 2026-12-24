@@ -1,5 +1,5 @@
 from strands import tool
-from strands.types.tools import AgentTool
+from strands.types.tools import AgentTool, ToolContext
 
 from whyred.budget import LogBudget
 from whyred.build import BuildRecord
@@ -11,6 +11,7 @@ MAX_DIFF_LINES_PER_FILE = 200
 MAX_FILES_LISTED = 100
 MAX_FILES_IN_HINT = 20
 _MARKS = {"context": " ", "added": "+", "removed": "-"}
+TIME_LIMIT_MESSAGE = "[whyred: the time limit is reached, so this call did not run.]"
 
 
 class RepoTools:
@@ -28,8 +29,9 @@ class RepoTools:
     def tools(self) -> list[AgentTool]:
         return [self.get_pr_diff, self.read_repo_file]
 
-    @tool
-    def get_pr_diff(self, path: str | None = None) -> str:
+    # These tools may call the Azure DevOps API (up to 30 s each), so they skip the call once the deadline passed.
+    @tool(context=True)
+    def get_pr_diff(self, path: str | None = None, tool_context: ToolContext | None = None) -> str:
         """Show what the pull request changed.
 
         Without a path: every changed file with its change type and how many lines were added and removed.
@@ -41,10 +43,18 @@ class RepoTools:
         Args:
             path: A changed file's path, from the list. Leave it out to list the changed files.
         """
+        if _time_is_up(tool_context):
+            return TIME_LIMIT_MESSAGE
         return tool_result(self._budget, self._diff(path), self._data_tag)
 
-    @tool
-    def read_repo_file(self, path: str, start_line: int = 1, end_line: int = MAX_LINES_PER_READ) -> str:
+    @tool(context=True)
+    def read_repo_file(
+        self,
+        path: str,
+        start_line: int = 1,
+        end_line: int = MAX_LINES_PER_READ,
+        tool_context: ToolContext | None = None,
+    ) -> str:
         """Read numbered lines of a repository file at the pull request's commit.
 
         Each line looks like "29 | text". Quote these line numbers in code_evidence. Paths are relative to
@@ -57,6 +67,8 @@ class RepoTools:
             start_line: First line to read; 1 is the first line of the file.
             end_line: Last line to read, included.
         """
+        if _time_is_up(tool_context):
+            return TIME_LIMIT_MESSAGE
         return tool_result(self._budget, self._read(path, start_line, end_line), self._data_tag)
 
     def _diff(self, path: str | None) -> str:
@@ -111,6 +123,10 @@ class RepoTools:
                 f"To read on, call read_repo_file with start_line={last_shown + 1}.]"
             )
         return "\n".join(output)
+
+
+def _time_is_up(tool_context: ToolContext | None) -> bool:
+    return tool_context is not None and tool_context.cancel_signal.is_set()
 
 
 def _change_list(changes: tuple[FileChange, ...], pull_request_id: int | None, note: str | None = None) -> str:
