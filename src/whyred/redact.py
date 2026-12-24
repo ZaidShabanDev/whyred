@@ -7,8 +7,9 @@ from functools import partial
 _NOT_HIDDEN_YET = r"(?!\[REDACTED:)(?!\*{3})"
 _QUOTED_OR_BARE_VALUE = r"\"[^\"\r\n]*\"|'[^'\r\n]*'|[^\s\"';,]+"
 _SECRET_NAME_ENDINGS = (
-    r"password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|_auth"
+    r"password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key|credentials?|_auth"
 )
+_SECRET_NAME = rf"[A-Za-z0-9_.:-]{{0,60}}(?:{_SECRET_NAME_ENDINGS})"
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,27 @@ RULES: tuple[RedactionRule, ...] = (
         re.compile(
             rf"(?<![\w-])(?:--?|/)(?:password|passwd|pwd|token|api-?key|secret|client-?secret)(?:\s+|[:=])"
             rf"{_NOT_HIDDEN_YET}(?!-)(?P<secret>[^\s\"']+)",
+            re.IGNORECASE,
+        ),
+    ),
+    RedactionRule(
+        "sas_signature",
+        re.compile(rf"[?&]sig={_NOT_HIDDEN_YET}(?P<secret>[^&\s\"'#<>]+)", re.IGNORECASE),
+    ),
+    # nuget.config and web.config appSettings: <add key="ClearTextPassword" value="..."/>
+    RedactionRule(
+        "xml_secret",
+        re.compile(
+            rf"\bkey\s*=\s*[\"']{_SECRET_NAME}[\"']\s+value\s*=\s*{_NOT_HIDDEN_YET}"
+            r"(?P<secret>\"[^\"\r\n]+\"|'[^'\r\n]+')",
+            re.IGNORECASE,
+        ),
+    ),
+    # The closing tag is required, so a C# generic such as Task<AccessToken> in a compile error is left alone.
+    RedactionRule(
+        "xml_secret",
+        re.compile(
+            rf"<(?P<tag>{_SECRET_NAME})(?:\s[^>\r\n]*)?>{_NOT_HIDDEN_YET}(?P<secret>[^<\r\n]+)</(?P=tag)\s*>",
             re.IGNORECASE,
         ),
     ),

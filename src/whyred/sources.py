@@ -10,7 +10,20 @@ BINARY_SNIFF_BYTES = 8192
 SECRET_FILE_SUFFIXES = frozenset(
     {".pfx", ".p12", ".pem", ".key", ".snk", ".jks", ".keystore", ".publishsettings", ".kdbx"}
 )
-SECRET_FILE_NAMES = frozenset({".env", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".npmrc", ".git-credentials"})
+SECRET_FILE_NAMES = frozenset(
+    {
+        ".env",
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        ".npmrc",
+        ".git-credentials",
+        "local.settings.json",
+        "secrets.json",
+    }
+)
+SECRET_FILE_ENDINGS = (".tfstate", ".tfstate.backup", ".pubxml.user")
 
 # The agent's sources folder in a log path: C:\agent\_work\1\s\... (self-hosted) or /home/vsts/work/1/s/... (hosted).
 _AGENT_SOURCES_PREFIX = re.compile(r"^.*?/_?work/\d+/s/", re.IGNORECASE)
@@ -89,7 +102,12 @@ def clean_repo_path(raw_path: str) -> str:
 
 def is_secret_file(path: str) -> bool:
     name = path.replace("\\", "/").rsplit("/", 1)[-1].lower()
-    return name in SECRET_FILE_NAMES or name.startswith(".env.") or Path(name).suffix in SECRET_FILE_SUFFIXES
+    return (
+        name in SECRET_FILE_NAMES
+        or name.startswith(".env.")
+        or name.endswith(SECRET_FILE_ENDINGS)
+        or Path(name).suffix in SECRET_FILE_SUFFIXES
+    )
 
 
 def read_source_file(sources: SourceFiles | None, raw_path: str) -> SourceFile:

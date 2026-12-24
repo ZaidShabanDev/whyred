@@ -167,6 +167,54 @@
       "input": "sqlcmd -S sqltest01 -U sa -P FakeSaPass1 -i deploy.sql",
       "secret": "FakeSaPass1",
       "expected": "sqlcmd -S sqltest01 -U sa -P [REDACTED:sqlcmd_password] -i deploy.sql"
+    },
+    {
+      "id": "nuget_config_clear_text_password",
+      "input": "    <add key=\"ClearTextPassword\" value=\"FakeNugetFeedPass1\" />",
+      "secret": "FakeNugetFeedPass1",
+      "expected": "    <add key=\"ClearTextPassword\" value=[REDACTED:xml_secret] />"
+    },
+    {
+      "id": "web_config_app_setting_password",
+      "input": "<add key=\"DbPassword\" value='FakeDb\"Pass2'/>",
+      "secret": "FakeDb\"Pass2",
+      "expected": "<add key=\"DbPassword\" value=[REDACTED:xml_secret]/>"
+    },
+    {
+      "id": "app_setting_with_section_name",
+      "input": "<add key=\"Smtp:ApiKey\" value=\"FakeSmtpKey3\"/>",
+      "secret": "FakeSmtpKey3",
+      "expected": "<add key=\"Smtp:ApiKey\" value=[REDACTED:xml_secret]/>"
+    },
+    {
+      "id": "xml_password_element",
+      "input": "<Password>FakeXmlPass4</Password>",
+      "secret": "FakeXmlPass4",
+      "expected": "<Password>[REDACTED:xml_secret]</Password>"
+    },
+    {
+      "id": "msbuild_property_with_condition",
+      "input": "  <NuGetApiKey Condition=\"'$(CI)' == 'true'\">FakeMsbuildKey5</NuGetApiKey>",
+      "secret": "FakeMsbuildKey5",
+      "expected": "  <NuGetApiKey Condition=\"'$(CI)' == 'true'\">[REDACTED:xml_secret]</NuGetApiKey>"
+    },
+    {
+      "id": "azure_storage_account_key",
+      "input": "DefaultEndpointsProtocol=https;AccountName=contosobuild;AccountKey=FakeStorageKey6+Abc/Def0==;EndpointSuffix=core.windows.net",
+      "secret": "FakeStorageKey6+Abc/Def0==",
+      "expected": "DefaultEndpointsProtocol=https;AccountName=contosobuild;AccountKey=[REDACTED:secret];EndpointSuffix=core.windows.net"
+    },
+    {
+      "id": "sas_signature_at_url_end",
+      "input": "Downloading https://contosobuild.blob.core.windows.net/drops/app.zip?sv=2022-11-02&sr=b&sp=r&se=2026-12-31T00:00:00Z&sig=FakeSig7%2BAbc%3D",
+      "secret": "FakeSig7%2BAbc%3D",
+      "expected": "Downloading https://contosobuild.blob.core.windows.net/drops/app.zip?sv=2022-11-02&sr=b&sp=r&se=2026-12-31T00:00:00Z&sig=[REDACTED:sas_signature]"
+    },
+    {
+      "id": "sas_signature_before_other_parameters",
+      "input": "azcopy copy \"https://contosobuild.blob.core.windows.net/drops?sig=FakeSig8&sv=2022-11-02\" .",
+      "secret": "FakeSig8",
+      "expected": "azcopy copy \"https://contosobuild.blob.core.windows.net/drops?sig=[REDACTED:sas_signature]&sv=2022-11-02\" ."
     }
   ],
   "safe_lines": [
@@ -186,6 +234,12 @@
     "Total tests: 24",
     "npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory.",
     "Using provided nuget.config: C:\\agent\\_work\\1\\s\\nuget.config",
-    "C:\\agent\\_work\\1\\s\\Contoso.Web\\Controllers\\OrderController.cs(29,32): error CS0246: The type or namespace name 'OrderExporter' could not be found"
+    "C:\\agent\\_work\\1\\s\\Contoso.Web\\Controllers\\OrderController.cs(29,32): error CS0246: The type or namespace name 'OrderExporter' could not be found",
+    "<add key=\"Username\" value=\"build-svc\" />",
+    "<add key=\"ClearTextPassword\" value=\"\" />",
+    "<PasswordPolicy>Strict</PasswordPolicy>",
+    "TokenService.cs(14,12): error CS0029: Cannot implicitly convert type 'string' to 'Task<AccessToken>'",
+    "DefaultEndpointsProtocol=https;AccountName=contosobuild;EndpointSuffix=core.windows.net",
+    "https://contoso.local/page?design=1&sign=2"
   ]
 }

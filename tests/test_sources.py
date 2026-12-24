@@ -52,6 +52,11 @@ def test_clean_repo_path_accepts_repository_paths(raw, clean):
         ("deploy/.env.production", "key or secret files"),
         ("home/.ssh/id_rsa", "key or secret files"),
         (".npmrc", "key or secret files"),
+        ("infra/terraform.tfstate", "key or secret files"),
+        ("infra/terraform.tfstate.backup", "key or secret files"),
+        ("Functions/local.settings.json", "key or secret files"),
+        ("Contoso.Web/secrets.json", "key or secret files"),
+        ("Properties/PublishProfiles/Test.pubxml.user", "key or secret files"),
     ],
 )
 def test_clean_repo_path_rejects_unsafe_paths(raw, reason):
