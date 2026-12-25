@@ -20,7 +20,12 @@ example `Tools/whyred`, and tag the versions you approve (`v0.1.0`).
 - [`uv`](https://docs.astral.sh/uv/) on `PATH` (or pass its full path in the `uv` parameter) and Python 3.11 or newer.
 - Access to PyPI, or an internal feed passed as `UV_DEFAULT_INDEX` in the `env` parameter.
 - Outbound HTTPS to Amazon Bedrock (`bedrock-runtime.<region>.amazonaws.com`).
-- Access to the Azure DevOps Server from inside the network. The job token travels unencrypted on plain HTTP.
+- Access to the Azure DevOps Server from inside the network. whyred checks the server's HTTPS certificate
+  against the agent's Windows (or Linux) certificate store, so a company CA works when the machine trusts it.
+- A plain `http://` server is refused unless you set `allowPlainHttp: true`, because the job token then
+  travels unencrypted.
+- Behind a proxy that inspects HTTPS, Bedrock calls need the proxy's CA as a `.pem` file: pass
+  `AWS_CA_BUNDLE: <path>` in the `env` parameter.
 
 **AWS credentials** for Bedrock: an AWS profile on the agent machine, or secret variables in a variable group
 mapped through the `env` parameter (see below). Never put keys in the YAML.
@@ -99,6 +104,7 @@ jobs:
 | `maxToolCalls`, `maxLogBytes`, `timeoutSeconds`, `maxTotalTokens`, `maxDownloadBytes` | whyred's defaults | the agent's cost and time limits (see `.env.example`) |
 | `env` | `{}` | extra environment variables for whyred (secrets, `UV_DEFAULT_INDEX`, proxy settings) |
 | `dryRun` | `false` | `true` prints the comment in the job log and writes nothing |
+| `allowPlainHttp` | `false` | `true` allows an `http://` server (the job token is sent unencrypted) |
 | `uv` | `uv` | the command that starts uv |
 
 ## 4. What the job does

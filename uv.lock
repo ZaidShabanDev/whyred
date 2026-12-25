@@ -1305,6 +1305,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "python-dotenv" },
     { name = "strands-agents" },
+    { name = "truststore" },
 ]
 
 [package.optional-dependencies]
@@ -1324,6 +1325,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "strands-agents", specifier = ">=1.68.0" },
     { name = "strands-agents", extras = ["anthropic"], marker = "extra == 'anthropic'", specifier = ">=1.68.0" },
+    { name = "truststore", specifier = ">=0.10.5" },
 ]
 provides-extras = ["anthropic"]
 

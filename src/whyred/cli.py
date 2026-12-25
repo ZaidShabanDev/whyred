@@ -390,8 +390,12 @@ def run_post(
     try:
         with AzureDevOpsPlatform.from_settings(settings, transport) as platform:
             posted = platform.post_comment(build_id, comment, pull_request_id, dry_run=not send)
+            warnings = platform.warnings
     except AzureDevOpsError as error:
         return _fail("post", str(error), exit_code=1)
+
+    for warning in warnings:
+        print(f"whyred post: warning: {_safe_to_print(warning)}", file=sys.stderr)
 
     if posted is None:
         _post_build_summary(build_id, comment, send)

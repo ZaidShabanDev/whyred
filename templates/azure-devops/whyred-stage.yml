@@ -57,6 +57,9 @@ parameters:
   - name: dryRun
     type: boolean
     default: false
+  - name: allowPlainHttp
+    type: boolean
+    default: false
   - name: uv
     type: string
     default: uv
@@ -85,4 +88,5 @@ stages:
           maxDownloadBytes: ${{ parameters.maxDownloadBytes }}
           env: ${{ parameters.env }}
           dryRun: ${{ parameters.dryRun }}
+          allowPlainHttp: ${{ parameters.allowPlainHttp }}
           uv: ${{ parameters.uv }}

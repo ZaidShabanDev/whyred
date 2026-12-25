@@ -20,6 +20,7 @@ API_DIR = FIXTURES_DIR / "azure_devops_api" / "build_812"
 COLLECTION = "http://ado.example:8080/INCUBECollection"
 API_PREFIX = "/INCUBECollection/Sonic/_apis/"
 THREADS = "git/repositories/6c1d9f2e-3b4a-4c5d-8e7f-9a0b1c2d3e4f/pullRequests/57/threads"
+WHYRED_ID = "1f0c2d3e-4b5a-4c6d-8e7f-001122334455"
 SECRET = "Fake-Run-Secret7"
 
 
@@ -155,6 +156,8 @@ class FakeServer:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        if request.url.path == "/INCUBECollection/_apis/connectionData":
+            return httpx.Response(200, json={"authenticatedUser": {"id": WHYRED_ID}})
         path = request.url.path.removeprefix(API_PREFIX)
         if path in self.failing:
             return httpx.Response(self.failing[path], json={"message": "refused"})
@@ -169,7 +172,8 @@ class FakeServer:
             return httpx.Response(200, json={"value": self.threads, "count": len(self.threads)})
         if path == THREADS and request.method == "POST":
             body = json.loads(request.content)
-            thread = {**body, "id": 100 + len(self.threads), "comments": [{**body["comments"][0], "id": 1}]}
+            first = {**body["comments"][0], "id": 1, "author": {"id": WHYRED_ID}}
+            thread = {**body, "id": 100 + len(self.threads), "comments": [first]}
             self.threads.append(thread)
             return httpx.Response(200, json=thread)
         comment = re.fullmatch(re.escape(THREADS) + r"/(\d+)/comments/(\d+)", path)
@@ -198,6 +202,8 @@ def run_env(monkeypatch, tmp_path):
     monkeypatch.setenv("WHYRED_ADO_COLLECTION_URL", COLLECTION)
     monkeypatch.setenv("WHYRED_ADO_PROJECT", "Sonic")
     monkeypatch.setenv("WHYRED_ADO_PAT", "pat-0123456789")
+    # The test server is http://, which a pipeline refuses unless this is set.
+    monkeypatch.setenv("WHYRED_ALLOW_HTTP", "true")
     monkeypatch.setenv("AGENT_TEMPDIRECTORY", str(tmp_path))
     monkeypatch.setattr("whyred.cli._load_env_file", lambda: None)
     monkeypatch.setattr("whyred.run.investigate", lambda build, settings: sample_investigation())
@@ -348,6 +354,18 @@ def test_bad_settings_inside_a_pipeline_are_a_warning(run_env, capsys):
     printed = capsys.readouterr().out
     assert exit_code == 0
     assert "##vso[task.logissue type=warning]whyred could not finish its job: WHYRED_PROVIDER" in printed
+
+
+def test_a_plain_http_server_inside_a_pipeline_gets_no_request_without_the_flag(run_env, capsys):
+    in_pipeline(run_env)
+    run_env.delenv("WHYRED_ALLOW_HTTP")
+    fake = FakeServer()
+
+    exit_code = run(fake)
+
+    assert exit_code == 0
+    assert "whyred could not finish its job: the server address" in capsys.readouterr().out
+    assert fake.requests == []
 
 
 def test_an_unexpected_error_is_a_warning_inside_a_pipeline_only(run_env, capsys):
