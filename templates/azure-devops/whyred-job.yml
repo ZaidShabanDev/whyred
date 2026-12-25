@@ -72,6 +72,10 @@ parameters:
   - name: dryRun
     type: boolean
     default: false
+  # true: allow an http:// server. The job token is then sent unencrypted, so only for a server inside your network.
+  - name: allowPlainHttp
+    type: boolean
+    default: false
   # How to start uv on the agent, e.g. a full path when uv is not on PATH.
   - name: uv
     type: string
@@ -111,6 +115,7 @@ jobs:
           WHYRED_TIMEOUT_SECONDS: ${{ parameters.timeoutSeconds }}
           WHYRED_MAX_TOTAL_TOKENS: ${{ parameters.maxTotalTokens }}
           WHYRED_MAX_DOWNLOAD_BYTES: ${{ parameters.maxDownloadBytes }}
+          WHYRED_ALLOW_HTTP: ${{ parameters.allowPlainHttp }}
           ${{ if ne(parameters.awsRegion, '') }}:
             AWS_REGION: ${{ parameters.awsRegion }}
           ${{ insert }}: ${{ parameters.env }}

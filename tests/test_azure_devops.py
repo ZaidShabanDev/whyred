@@ -1,10 +1,12 @@
 import base64
 import json
 import re
+import ssl
 from pathlib import Path
 
 import httpx
 import pytest
+import truststore
 
 from whyred.build import load_build_folder
 from whyred.cli import main, run_fetch
@@ -15,6 +17,7 @@ from whyred.platforms.azure_devops import (
     AzureDevOpsClient,
     AzureDevOpsError,
     AzureDevOpsPlatform,
+    system_trust,
 )
 
 API_DIR = Path(__file__).parent / "fixtures" / "azure_devops_api" / "build_812"
@@ -258,6 +261,47 @@ def test_the_pipeline_token_is_sent_as_bearer():
     _, fake, _ = fetch(auth="bearer", token="job-token")
 
     assert {request.headers["authorization"] for request in fake.requests} == {"Bearer job-token"}
+
+
+def test_certificates_are_checked_against_the_os_store():
+    assert isinstance(system_trust(), truststore.SSLContext)
+
+
+def test_the_client_uses_the_os_certificate_store(monkeypatch):
+    calls = []
+
+    def recording_trust() -> ssl.SSLContext:
+        calls.append(True)
+        return ssl.create_default_context()
+
+    monkeypatch.setattr("whyred.platforms.azure_devops.system_trust", recording_trust)
+
+    AzureDevOpsClient(settings()).close()
+
+    assert calls == [True]
+
+
+def test_own_identity_comes_from_the_collections_connection_data():
+    requests = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"authenticatedUser": {"id": "a1b2c3d4-0000-4000-8000-000000000001"}})
+
+    with AzureDevOpsClient(settings(), httpx.MockTransport(answer)) as client:
+        assert client.own_identity_id() == "a1b2c3d4-0000-4000-8000-000000000001"
+
+    [request] = requests
+    assert request.method == "GET"
+    assert request.url.path == "/INCUBECollection/_apis/connectionData"
+    assert "api-version" not in request.url.params
+
+
+@pytest.mark.parametrize("answer", [{}, {"authenticatedUser": None}, {"authenticatedUser": {"id": ""}}, []])
+def test_connection_data_without_an_identity_is_an_error(answer):
+    with AzureDevOpsClient(settings(), httpx.MockTransport(lambda _: httpx.Response(200, json=answer))) as client:
+        with pytest.raises(AzureDevOpsError, match="no authenticatedUser.id"):
+            client.own_identity_id()
 
 
 def test_a_project_name_with_spaces_is_encoded():

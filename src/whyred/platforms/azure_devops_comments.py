@@ -6,6 +6,7 @@ Endpoints and what is not documented: docs/Azure_DevOps_Integration/azure_devops
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -37,9 +38,13 @@ class OwnComment:
     comment_id: int
 
 
-def find_own_comment(client: AzureDevOpsClient, pull_request: PullRequest) -> OwnComment | None:
+def find_own_comment(
+    client: AzureDevOpsClient, pull_request: PullRequest, own_identity_id: Callable[[], str | None]
+) -> OwnComment | None:
     """Find the first comment of whyred's newest open thread for this pipeline.
 
+    Anyone can copy the marker and the heading, so the opening comment must also be written by whyred's
+    own identity. own_identity_id is called only when a thread looks like whyred's; None means unknown.
     A thread that someone resolved is left alone, so a new failure starts a new, visible thread.
     """
     threads = client.get_json(pull_request.threads_path).get("value") or []
@@ -49,7 +54,7 @@ def find_own_comment(client: AzureDevOpsClient, pull_request: PullRequest) -> Ow
         if str(thread.get("status") or "").lower() in RESOLVED_STATUSES:
             continue
         comment = _first_comment(thread)
-        if comment is not None:
+        if comment is not None and _written_by(comment, own_identity_id()):
             return OwnComment(thread["id"], comment["id"])
     return None
 
@@ -85,6 +90,12 @@ def _pipeline_of(thread: dict[str, Any]) -> str | None:
     if isinstance(value, dict):
         value = value.get("$value")
     return None if value is None else str(value)
+
+
+def _written_by(comment: dict[str, Any], identity_id: str | None) -> bool:
+    author = comment.get("author")
+    author_id = author.get("id") if isinstance(author, dict) else None
+    return identity_id is not None and isinstance(author_id, str) and author_id.lower() == identity_id.lower()
 
 
 def _first_comment(thread: dict[str, Any]) -> dict[str, Any] | None:

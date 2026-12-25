@@ -127,6 +127,28 @@ def test_the_collection_url_must_be_a_web_address():
         load_ado_settings({**LOCAL_ADO, "WHYRED_ADO_COLLECTION_URL": "ado.example/INCUBECollection"})
 
 
+def test_a_pipeline_refuses_a_plain_http_server():
+    with pytest.raises(SettingsError, match="plain HTTP.*WHYRED_ALLOW_HTTP=true"):
+        load_ado_settings({**PIPELINE_ADO, "TF_BUILD": "True"})
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"WHYRED_ALLOW_HTTP": "true"}, id="allowed on purpose"),
+        pytest.param({"SYSTEM_TEAMFOUNDATIONCOLLECTIONURI": "https://ado.example/INCUBECollection"}, id="https"),
+    ],
+)
+def test_a_pipeline_accepts_https_or_an_allowed_http_server(changes):
+    settings = load_ado_settings({**PIPELINE_ADO, "TF_BUILD": "True", **changes})
+
+    assert settings.auth == "bearer"
+
+
+def test_local_runs_may_use_a_plain_http_server():
+    assert load_ado_settings(LOCAL_ADO).collection_url.startswith("http://")
+
+
 def test_download_limit_must_be_a_positive_whole_number():
     assert load_ado_settings({**LOCAL_ADO, "WHYRED_MAX_DOWNLOAD_BYTES": "5000"}).max_download_bytes == 5000
     with pytest.raises(SettingsError, match="WHYRED_MAX_DOWNLOAD_BYTES"):

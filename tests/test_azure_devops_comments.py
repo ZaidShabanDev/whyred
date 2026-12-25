@@ -20,6 +20,9 @@ COLLECTION = "http://ado.example:8080/INCUBECollection"
 API_PREFIX = "/INCUBECollection/Sonic/_apis/"
 REPOSITORY = "6c1d9f2e-3b4a-4c5d-8e7f-9a0b1c2d3e4f"
 PAT = "pat-0123456789"
+CONNECTION_DATA = "/INCUBECollection/_apis/connectionData"
+WHYRED_ID = "1f0c2d3e-4b5a-4c6d-8e7f-001122334455"
+SOMEONE_ELSE = {"id": "9a8b7c6d-5e4f-4a3b-8c2d-998877665544"}
 COMMENT = "## Build 20261215.3 failed: compile error\n\n**A type is missing.**\n"
 NEW_COMMENT = "## Build 20261215.4 failed: failing test\n\n**A test fails.**\n"
 
@@ -40,6 +43,8 @@ class FakePullRequests:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        if request.method == "GET" and request.url.path == CONNECTION_DATA:
+            return httpx.Response(200, json={"authenticatedUser": {"id": WHYRED_ID, "providerDisplayName": "whyred"}})
         path = request.url.path.removeprefix(API_PREFIX)
         if request.method == "GET" and path == "build/builds/812":
             return httpx.Response(200, json=self.build)
@@ -54,7 +59,9 @@ class FakePullRequests:
         return httpx.Response(404, json={"message": f"not found: {path}"})
 
     def _add(self, body: dict) -> dict:
-        new = {**body, "id": 100 + len(self.threads), "comments": [{**body["comments"][0], "id": 1}]}
+        # The server makes the token's identity the author.
+        first = {**body["comments"][0], "id": 1, "author": {"id": WHYRED_ID}}
+        new = {**body, "id": 100 + len(self.threads), "comments": [first]}
         self.threads.append(new)
         return new
 
@@ -64,6 +71,9 @@ class FakePullRequests:
         comment.update(body)
         return comment
 
+    def identity_reads(self) -> list[httpx.Request]:
+        return [request for request in self.requests if request.url.path == CONNECTION_DATA]
+
     def writes(self) -> list[tuple[str, str]]:
         return [
             (request.method, request.url.path.rsplit("/pullRequests/", 1)[-1])
@@ -72,15 +82,18 @@ class FakePullRequests:
         ]
 
 
-def thread(thread_id: int = 12, pipeline="4", status: str = "active", content: str = COMMENT, **changes) -> dict:
+def thread(
+    thread_id: int = 12,
+    pipeline="4",
+    status: str = "active",
+    content: str = COMMENT,
+    author: dict | None = None,
+    **changes,
+) -> dict:
     properties = {} if pipeline is None else {PIPELINE_PROPERTY: {"$type": "System.String", "$value": pipeline}}
-    values = {
-        "id": thread_id,
-        "status": status,
-        "isDeleted": False,
-        "properties": properties,
-        "comments": [{"id": 1, "parentCommentId": 0, "content": content, "commentType": "text"}],
-    }
+    author = {"id": WHYRED_ID} if author is None else author
+    first = {"id": 1, "parentCommentId": 0, "content": content, "commentType": "text", "author": author}
+    values = {"id": thread_id, "status": status, "isDeleted": False, "properties": properties, "comments": [first]}
     return values | changes
 
 
@@ -113,6 +126,8 @@ def test_the_first_comment_starts_a_new_thread_with_the_marker():
         pytest.param(thread(pipeline="5"), id="another pipeline's comment"),
         pytest.param(thread(pipeline=None), id="a person's comment with the same heading"),
         pytest.param(thread(content="Please look at this."), id="the marker on someone else's text"),
+        pytest.param(thread(author=SOMEONE_ELSE), id="a copy of the marker and heading by someone else"),
+        pytest.param(thread(author={}), id="a comment without an author"),
         pytest.param(thread(status="fixed"), id="resolved"),
         pytest.param(thread(status="wontFix"), id="won't fix"),
         pytest.param(thread(status="closed"), id="closed"),
@@ -170,6 +185,48 @@ def test_a_marker_sent_back_as_plain_text_is_found_too():
     fake = FakePullRequests([thread(properties={PIPELINE_PROPERTY: "4"})])
 
     assert post(fake) == PostedComment(57, 12, updated=True)
+
+
+# ---------- whose thread it is ----------
+
+
+def test_a_newer_copy_by_someone_else_does_not_block_whyreds_thread():
+    fake = FakePullRequests([thread(12), thread(30, author=SOMEONE_ELSE)])
+
+    assert post(fake) == PostedComment(57, 12, updated=True)
+    assert fake.writes() == [("PATCH", "57/threads/12/comments/1")]
+    assert len(fake.identity_reads()) == 1
+
+
+def test_the_identity_is_compared_without_case():
+    fake = FakePullRequests([thread(author={"id": WHYRED_ID.upper()})])
+
+    assert post(fake).updated is True
+
+
+def test_the_identity_is_read_only_when_a_thread_looks_like_whyreds():
+    fake = FakePullRequests([thread(pipeline="5"), thread(13, status="fixed")])
+
+    post(fake)
+
+    assert fake.identity_reads() == []
+
+
+def test_without_its_identity_whyred_starts_a_new_thread_and_warns():
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500) if request.url.path == CONNECTION_DATA else fake(request)
+
+    fake = FakePullRequests([thread()])
+    before = json.dumps(fake.threads[0])
+    with AzureDevOpsPlatform.from_settings(settings(), httpx.MockTransport(answer)) as platform:
+        posted = platform.post_comment(812, NEW_COMMENT)
+        warnings = platform.warnings
+
+    assert posted == PostedComment(57, 101, updated=False)
+    assert fake.writes() == [("POST", "57/threads")]
+    assert json.dumps(fake.threads[0]) == before
+    [warning] = warnings
+    assert "could not read its own identity, so it starts a new thread" in warning
 
 
 # ---------- which pull request ----------
@@ -265,6 +322,8 @@ def post_env(monkeypatch):
     monkeypatch.setenv("WHYRED_ADO_COLLECTION_URL", COLLECTION)
     monkeypatch.setenv("WHYRED_ADO_PROJECT", "Sonic")
     monkeypatch.setenv("WHYRED_ADO_PAT", PAT)
+    # The test server is http://, which a pipeline refuses unless this is set.
+    monkeypatch.setenv("WHYRED_ALLOW_HTTP", "true")
     monkeypatch.setattr("whyred.cli._load_env_file", lambda: None)
     return monkeypatch
 
@@ -343,6 +402,18 @@ def test_no_summary_outside_a_pipeline_or_in_a_dry_run(post_env, tmp_path, capsy
     assert "has no pull request" in printed
     assert "##vso[" not in printed
     assert list(tmp_path.glob("*.md")) == []
+
+
+def test_post_shows_platform_warnings(post_env, capsys):
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500) if request.url.path == CONNECTION_DATA else fake(request)
+
+    fake = FakePullRequests([thread()])
+
+    exit_code = run_post(812, SAVED_BUILD, EXPLANATION, send=True, transport=httpx.MockTransport(answer))
+
+    assert exit_code == 0
+    assert "whyred post: warning: whyred could not read its own identity" in capsys.readouterr().err
 
 
 def test_post_reports_server_errors(post_env, capsys):

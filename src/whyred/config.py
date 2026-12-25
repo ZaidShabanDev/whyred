@@ -82,6 +82,13 @@ def load_ado_settings(environ: Mapping[str, str] | None = None) -> AdoSettings:
         raise SettingsError("set WHYRED_ADO_COLLECTION_URL, e.g. http://tfs.example.local:8080/DefaultCollection")
     if not collection_url.lower().startswith(("http://", "https://")):
         raise SettingsError(f"WHYRED_ADO_COLLECTION_URL must start with http:// or https://, not {collection_url!r}")
+    plain_http = collection_url.lower().startswith("http://")
+    if plain_http and _is_true(env, "TF_BUILD") and not _is_true(env, "WHYRED_ALLOW_HTTP"):
+        raise SettingsError(
+            f"the server address {collection_url!r} uses plain HTTP, so the job token would be sent unencrypted. "
+            "Use https://, or if the server is only reachable inside your network, set WHYRED_ALLOW_HTTP=true "
+            "(the template's allowPlainHttp parameter)."
+        )
 
     project = _text(env, "WHYRED_ADO_PROJECT") or _text(env, "SYSTEM_TEAMPROJECT")
     if project is None:
@@ -117,6 +124,10 @@ def load_pipeline_build_id(environ: Mapping[str, str] | None = None) -> int:
 def _text(env: Mapping[str, str], name: str) -> str | None:
     value = env.get(name, "").strip()
     return value or None
+
+
+def _is_true(env: Mapping[str, str], name: str) -> bool:
+    return (_text(env, name) or "").lower() == "true"
 
 
 def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:

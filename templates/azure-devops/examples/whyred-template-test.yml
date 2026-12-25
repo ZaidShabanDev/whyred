@@ -29,3 +29,4 @@ jobs:
       dependsOn: [Build]
       dryRun: true
       awsRegion: us-west-2
+      # allowPlainHttp: true # only if the server is http:// and reachable only inside your network

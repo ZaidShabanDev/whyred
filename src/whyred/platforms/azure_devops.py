@@ -1,10 +1,13 @@
+import functools
 import json
 import re
+import ssl
 from dataclasses import dataclass
 from typing import Any, Self
 from urllib.parse import quote
 
 import httpx
+import truststore
 
 from whyred.build import DEFAULT_PIPELINE_FILE, FAILED_RESULTS, BuildData
 from whyred.config import AdoSettings
@@ -36,11 +39,17 @@ class ResponseTooLargeError(AzureDevOpsError):
     """The answer was bigger than the caller's limit, so whyred stopped reading it."""
 
 
+def system_trust() -> ssl.SSLContext:
+    """Check server certificates against the OS certificate store, so a company CA works like in a browser."""
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 class AzureDevOpsClient:
     """A REST client for one Azure DevOps project: GET only, except send_comment, which writes PR comments."""
 
     def __init__(self, settings: AdoSettings, transport: httpx.BaseTransport | None = None):
         self._project = settings.project
+        self._collection_url = settings.collection_url
         base_url = f"{settings.collection_url}/{quote(settings.project, safe='')}/_apis/"
         auth = httpx.BasicAuth("", settings.token) if settings.auth == "basic" else None
         headers = {"Authorization": f"Bearer {settings.token}"} if settings.auth == "bearer" else None
@@ -52,6 +61,7 @@ class AzureDevOpsClient:
             timeout=REQUEST_TIMEOUT_SECONDS,
             follow_redirects=False,
             transport=transport,
+            verify=system_trust(),
         )
 
     def __enter__(self) -> Self:
@@ -69,6 +79,24 @@ class AzureDevOpsClient:
         except httpx.TransportError as error:
             raise self._unreachable(error) from error
         return self._json(response, path)
+
+    def own_identity_id(self) -> str:
+        """The ID of the identity the token belongs to: connectionData's authenticatedUser.
+
+        See docs/Azure_DevOps_Integration/, section 6: the endpoint has no REST reference page.
+        """
+        path = "_apis/connectionData"
+        try:
+            # Collection level, and no api-version: no documented version to ask for.
+            response = self._http.get(f"{self._collection_url}/{path}", headers={"Accept": "application/json"})
+        except httpx.TransportError as error:
+            raise self._unreachable(error) from error
+        data = self._json(response, path)
+        user = data.get("authenticatedUser") if isinstance(data, dict) else None
+        identity_id = user.get("id") if isinstance(user, dict) else None
+        if not isinstance(identity_id, str) or not identity_id:
+            raise AzureDevOpsError(f"{path}: the answer has no authenticatedUser.id")
+        return identity_id
 
     def send_comment(self, method: str, path: str, body: dict[str, Any]) -> Any:
         """Create a pull request thread (POST) or change one comment (PATCH). Any other write is refused."""
@@ -237,13 +265,20 @@ class AzureDevOpsPlatform:
         if pull_request is None:
             return None
 
-        own = find_own_comment(self._client, pull_request)
+        own = find_own_comment(self._client, pull_request, functools.cache(self._own_identity_id))
         if own is None:
             thread_id = None if dry_run else create_thread(self._client, pull_request, comment)
             return PostedComment(pull_request.number, thread_id, updated=False)
         if not dry_run:
             update_comment(self._client, pull_request, own, comment)
         return PostedComment(pull_request.number, own.thread_id, updated=True)
+
+    def _own_identity_id(self) -> str | None:
+        try:
+            return self._client.own_identity_id()
+        except AzureDevOpsError as error:
+            self.warnings.append(f"whyred could not read its own identity, so it starts a new thread: {error}")
+            return None
 
     def _pipeline_file(self, build: dict[str, Any]) -> str | None:
         """The pipeline's YAML file from its definition; None for a classic pipeline or a deleted definition.
