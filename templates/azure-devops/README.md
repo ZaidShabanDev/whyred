@@ -34,6 +34,8 @@ mapped through the `env` parameter (see below). Never put keys in the YAML.
 The build identity (*Project Collection Build Service* or *{Project} Build Service*) needs on the repository:
 **Read** and **Contribute to pull requests**, plus read access to the pipeline's builds. Nothing else: whyred
 never pushes code, queues builds or changes settings. Its only writes are its own PR thread and comment.
+Inside a pipeline whyred ignores `WHYRED_ADO_*` and reads the server, project and token only from the
+read-only predefined variables, so a queue-time variable cannot send the job token to another server.
 
 ## 2. Add it to a pipeline
 

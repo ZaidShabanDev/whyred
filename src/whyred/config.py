@@ -71,31 +71,45 @@ class AdoSettings:
 
 
 def load_ado_settings(environ: Mapping[str, str] | None = None) -> AdoSettings:
-    """Read the Azure DevOps settings: WHYRED_ADO_* locally, the pipeline's predefined variables otherwise.
+    """Read the Azure DevOps settings: WHYRED_ADO_* locally, only the pipeline's predefined variables in a pipeline.
 
+    In a pipeline (TF_BUILD) WHYRED_ADO_* is ignored: someone queuing a build could set it as a variable and
+    send System.AccessToken to their own server. Predefined system variables are read-only.
     A PAT (WHYRED_ADO_PAT) is sent as Basic auth; the pipeline's System.AccessToken as Bearer.
     """
     env = os.environ if environ is None else environ
+    in_pipeline = _is_true(env, "TF_BUILD")
 
-    collection_url = _text(env, "WHYRED_ADO_COLLECTION_URL") or _text(env, "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI")
+    def setting(own_name: str, predefined_name: str) -> str | None:
+        if in_pipeline:
+            return _text(env, predefined_name)
+        return _text(env, own_name) or _text(env, predefined_name)
+
+    collection_url = setting("WHYRED_ADO_COLLECTION_URL", "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI")
+    if collection_url is None and in_pipeline:
+        raise SettingsError("SYSTEM_TEAMFOUNDATIONCOLLECTIONURI is not set; whyred must run as a pipeline step")
     if collection_url is None:
         raise SettingsError("set WHYRED_ADO_COLLECTION_URL, e.g. http://tfs.example.local:8080/DefaultCollection")
     if not collection_url.lower().startswith(("http://", "https://")):
         raise SettingsError(f"WHYRED_ADO_COLLECTION_URL must start with http:// or https://, not {collection_url!r}")
     plain_http = collection_url.lower().startswith("http://")
-    if plain_http and _is_true(env, "TF_BUILD") and not _is_true(env, "WHYRED_ALLOW_HTTP"):
+    if plain_http and in_pipeline and not _is_true(env, "WHYRED_ALLOW_HTTP"):
         raise SettingsError(
             f"the server address {collection_url!r} uses plain HTTP, so the job token would be sent unencrypted. "
             "Use https://, or if the server is only reachable inside your network, set WHYRED_ALLOW_HTTP=true "
             "(the template's allowPlainHttp parameter)."
         )
 
-    project = _text(env, "WHYRED_ADO_PROJECT") or _text(env, "SYSTEM_TEAMPROJECT")
+    project = setting("WHYRED_ADO_PROJECT", "SYSTEM_TEAMPROJECT")
+    if project is None and in_pipeline:
+        raise SettingsError("SYSTEM_TEAMPROJECT is not set; whyred must run as a pipeline step")
     if project is None:
         raise SettingsError("set WHYRED_ADO_PROJECT to the project name, e.g. Sonic")
 
-    pat = _text(env, "WHYRED_ADO_PAT")
+    pat = None if in_pipeline else _text(env, "WHYRED_ADO_PAT")
     job_token = _text(env, "SYSTEM_ACCESSTOKEN")
+    if job_token is None and in_pipeline:
+        raise SettingsError("map the job token in the step's env: SYSTEM_ACCESSTOKEN: $(System.AccessToken)")
     if pat is None and job_token is None:
         raise SettingsError(
             "set WHYRED_ADO_PAT (a PAT with Build: Read), or in a pipeline map SYSTEM_ACCESSTOKEN: $(System.AccessToken)"

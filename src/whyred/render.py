@@ -54,6 +54,8 @@ _CODE_SPAN = re.compile(r"(`[^`]+`)")
 # Characters that could start a link, image, HTML tag, mention-like syntax or work item link (#123, !123).
 _MARKDOWN_SPECIALS = re.compile(r"([\\`*_\[\]<>#!|~])")
 _LIST_MARKER = re.compile(r"^(\d+)([.)])(?=\s|$)")
+# Azure DevOps turns bare URLs into links, so a prompt-injected log could make the model write a phishing link.
+_LINK_START = re.compile(r"\b(?:([a-z][a-z0-9+.-]*)://|(www)\.)", re.IGNORECASE)
 
 
 def render_comment(explanation: Explanation, build: BuildRecord, max_chars: int = MAX_COMMENT_CHARS) -> str:
@@ -190,9 +192,16 @@ def _shorten(text: str) -> str:
 
 
 def _prose(text: str) -> str:
-    """Show text on one line exactly as written: `code spans` stay, every other Markdown character is escaped."""
-    parts = _CODE_SPAN.split(" ".join(text.split()))
+    """Show text on one line as written: `code spans` stay, every other Markdown character is escaped.
+
+    Links are broken (https[:]//, www[.]) everywhere, code spans included, so none can be clicked.
+    """
+    parts = _CODE_SPAN.split(_break_links(" ".join(text.split())))
     escaped = "".join(part if index % 2 else _MARKDOWN_SPECIALS.sub(r"\\\1", part) for index, part in enumerate(parts))
     if escaped[:1] in ("-", "+"):
         return "\\" + escaped
     return _LIST_MARKER.sub(r"\1\\\2", escaped)
+
+
+def _break_links(text: str) -> str:
+    return _LINK_START.sub(lambda match: f"{match[1]}[:]//" if match[1] else f"{match[2]}[.]", text)

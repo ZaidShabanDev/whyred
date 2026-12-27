@@ -192,6 +192,8 @@ def run_env(monkeypatch, tmp_path):
     """A known environment outside a pipeline, with the agent faked; the local .env file is not read."""
     for name in (
         "SYSTEM_ACCESSTOKEN",
+        "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI",
+        "SYSTEM_TEAMPROJECT",
         "TF_BUILD",
         "BUILD_BUILDID",
         "WHYRED_PROVIDER",
@@ -211,7 +213,21 @@ def run_env(monkeypatch, tmp_path):
 
 
 def in_pipeline(env) -> None:
+    """Set what the agent sets; inside a pipeline whyred reads only these, never WHYRED_ADO_*."""
     env.setenv("TF_BUILD", "True")
+    env.setenv("SYSTEM_TEAMFOUNDATIONCOLLECTIONURI", COLLECTION)
+    env.setenv("SYSTEM_TEAMPROJECT", "Sonic")
+    env.setenv("SYSTEM_ACCESSTOKEN", "job-token")
+
+
+def test_inside_a_pipeline_the_job_token_is_used_even_when_a_pat_is_set(run_env):
+    in_pipeline(run_env)
+    fake = FakeServer()
+
+    run(fake, dry_run=True)
+
+    assert fake.requests
+    assert {request.headers["authorization"] for request in fake.requests} == {"Bearer job-token"}
 
 
 def run(fake: FakeServer, dry_run: bool = False, build_id: int | None = 812) -> int:

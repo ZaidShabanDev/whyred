@@ -316,12 +316,18 @@ def test_a_refused_post_names_the_missing_permission_and_hides_the_token():
 
 @pytest.fixture
 def post_env(monkeypatch):
-    """A known Azure DevOps environment outside a pipeline; the local .env file is not read."""
-    for name in ("SYSTEM_ACCESSTOKEN", "TF_BUILD", "AGENT_TEMPDIRECTORY", "WHYRED_MAX_DOWNLOAD_BYTES"):
+    """A known Azure DevOps environment outside a pipeline; the local .env file is not read.
+
+    The predefined variables are set too, for the tests that set TF_BUILD: inside a pipeline only they count.
+    """
+    for name in ("TF_BUILD", "AGENT_TEMPDIRECTORY", "WHYRED_MAX_DOWNLOAD_BYTES"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("WHYRED_ADO_COLLECTION_URL", COLLECTION)
     monkeypatch.setenv("WHYRED_ADO_PROJECT", "Sonic")
     monkeypatch.setenv("WHYRED_ADO_PAT", PAT)
+    monkeypatch.setenv("SYSTEM_TEAMFOUNDATIONCOLLECTIONURI", COLLECTION)
+    monkeypatch.setenv("SYSTEM_TEAMPROJECT", "Sonic")
+    monkeypatch.setenv("SYSTEM_ACCESSTOKEN", "job-token")
     # The test server is http://, which a pipeline refuses unless this is set.
     monkeypatch.setenv("WHYRED_ALLOW_HTTP", "true")
     monkeypatch.setattr("whyred.cli._load_env_file", lambda: None)
