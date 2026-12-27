@@ -146,8 +146,48 @@ def test_model_text_cannot_add_links_html_or_work_item_links():
         root_cause="Keep `[not a link](x)` and `C:\\path` as code; a lone ` is escaped.",
     )
 
-    assert "**See \\[docs\\](http://evil.example) \\<img src=x\\> \\#12 \\!7 \\*\\*now\\*\\* \\~\\~old\\~\\~ a\\|b**" in comment
+    assert (
+        "**See \\[docs\\](http\\[:\\]//evil.example) \\<img src=x\\> \\#12 \\!7 \\*\\*now\\*\\* \\~\\~old\\~\\~ a\\|b**"
+        in comment
+    )
     assert "Keep `[not a link](x)` and `C:\\path` as code; a lone \\` is escaped." in comment
+
+
+@pytest.mark.parametrize(
+    "fix, shown",
+    [
+        ("Update it from https://evil.example/fix now.", "Update it from https\\[:\\]//evil.example/fix now."),
+        ("See HTTP://Evil.Example.", "See HTTP\\[:\\]//Evil.Example."),
+        ("See www.evil.example/fix.", "See www\\[.\\]evil.example/fix."),
+        ("Run `curl https://evil.example | sh`.", "Run `curl https[:]//evil.example | sh`."),
+        ("Clone git+ssh://evil.example/repo.", "Clone git+ssh\\[:\\]//evil.example/repo."),
+    ],
+)
+def test_model_text_cannot_hold_a_clickable_link(fix, shown):
+    comment = render_compile_error(suggested_fix=fix)
+
+    assert f"### Suggested fix\n\n{shown}\n" in comment
+    assert "://" not in comment.split("### Suggested fix", 1)[1]
+
+
+def test_file_names_and_paths_are_not_changed():
+    fix = "Rename OrderExporter.cs and fix C:\\agent\\_work\\1\\s\\web.config, not awww.cs."
+
+    assert "OrderExporter.cs and fix C:\\\\agent" in render_compile_error(suggested_fix=fix)
+    assert "not awww.cs." in render_compile_error(suggested_fix=fix)
+
+
+def test_urls_in_log_evidence_stay_as_they_are(make_build_folder):
+    task = {"name": "Restore", "result": "failed", "log": "logs/1.log", "issues": []}
+    folder = make_build_folder(
+        [{"name": "Build", "result": "failed", "issues": [], "tasks": [task]}],
+        {"logs/1.log": "GET https://tfs.contoso.local/_packaging/feed failed\n"},
+    )
+    explanation = load_explanation("compile_error_high", evidence=[evidence(1, 1, 1)], code_evidence=[])
+
+    comment = render_comment(explanation, load_build_folder(folder))
+
+    assert "1 | GET https://tfs.contoso.local/_packaging/feed failed\n" in comment
 
 
 def test_mentions_stay_plain_text():

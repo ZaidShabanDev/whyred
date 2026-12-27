@@ -101,10 +101,38 @@ def test_in_a_pipeline_the_predefined_variables_and_job_token_are_used():
     assert (settings.project, settings.token, settings.auth) == ("Sonic", "job-token", "bearer")
 
 
-def test_whyred_settings_win_over_the_pipeline_variables():
+def test_outside_a_pipeline_whyred_settings_win_over_the_pipeline_variables():
     settings = load_ado_settings({**PIPELINE_ADO, **LOCAL_ADO, "WHYRED_ADO_PROJECT": "Other"})
 
     assert (settings.project, settings.token, settings.auth) == ("Other", "pat-123", "basic")
+
+
+def test_inside_a_pipeline_whyred_ado_settings_are_ignored():
+    queued_variables = {
+        "WHYRED_ADO_COLLECTION_URL": "https://attacker.example/Collection",
+        "WHYRED_ADO_PROJECT": "Other",
+        "WHYRED_ADO_PAT": "pat-123",
+    }
+
+    settings = load_ado_settings({**PIPELINE_ADO, **queued_variables, "TF_BUILD": "True", "WHYRED_ALLOW_HTTP": "true"})
+
+    assert settings.collection_url == "http://ado.example:8080/INCUBECollection"
+    assert (settings.project, settings.token, settings.auth) == ("Sonic", "job-token", "bearer")
+
+
+@pytest.mark.parametrize(
+    "missing, message",
+    [
+        ("SYSTEM_TEAMFOUNDATIONCOLLECTIONURI", "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI is not set"),
+        ("SYSTEM_TEAMPROJECT", "SYSTEM_TEAMPROJECT is not set"),
+        ("SYSTEM_ACCESSTOKEN", r"SYSTEM_ACCESSTOKEN: \$\(System.AccessToken\)"),
+    ],
+)
+def test_inside_a_pipeline_whyred_settings_do_not_fill_a_missing_variable(missing, message):
+    environment = {name: value for name, value in PIPELINE_ADO.items() if name != missing}
+
+    with pytest.raises(SettingsError, match=message):
+        load_ado_settings({**environment, **LOCAL_ADO, "TF_BUILD": "True", "WHYRED_ALLOW_HTTP": "true"})
 
 
 @pytest.mark.parametrize(
