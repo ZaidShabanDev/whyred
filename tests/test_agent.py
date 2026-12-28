@@ -163,7 +163,19 @@ def test_ai_answer_comes_back_with_run_details():
     assert investigation.explanation.summary.startswith("The PR renamed `OrderExporter`")
     assert investigation.log_bytes > 0
     assert (investigation.input_tokens, investigation.output_tokens) == (900, 120)
+    assert (investigation.cache_read_tokens, investigation.cache_write_tokens) == (0, 0)
     assert investigation.seconds >= 0
+
+
+def test_cache_tokens_are_reported():
+    def answers_from_cache(agent: FakeAgent):
+        result = answers_correctly(agent)
+        result.metrics.accumulated_usage |= {"cacheReadInputTokens": 7000, "cacheWriteInputTokens": 1500}
+        return result
+
+    investigation, _ = run(answers_from_cache)
+
+    assert (investigation.cache_read_tokens, investigation.cache_write_tokens) == (7000, 1500)
 
 
 @pytest.mark.parametrize(

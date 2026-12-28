@@ -5,7 +5,7 @@ from typing import Any
 
 from botocore.config import Config as BotocoreConfig
 from strands import Agent
-from strands.models import BedrockModel
+from strands.models import BedrockModel, CacheConfig
 from strands.models.model import Model
 
 from whyred.config import Settings
@@ -26,8 +26,13 @@ class ModelCheck:
 
 
 def build_model(settings: Settings) -> Model:
-    """Create the Strands model provider that `settings` asks for."""
+    """Create the Strands model provider that `settings` asks for.
+
+    Prompt caching is on: each turn resends the whole conversation, and cached input costs much less.
+    """
     read_timeout = min(MODEL_READ_TIMEOUT_SECONDS, settings.timeout_seconds)
+    # "auto" turns caching on only for models that support it, such as Claude; others run uncached.
+    cache_config = CacheConfig(strategy="auto")
     if settings.provider == "anthropic":
         # Optional extra (`whyred[anthropic]`), so it is imported only when chosen.
         from strands.models.anthropic import AnthropicModel
@@ -40,11 +45,13 @@ def build_model(settings: Settings) -> Model:
             },
             model_id=settings.model_id,
             max_tokens=MAX_OUTPUT_TOKENS,
+            cache_config=cache_config,
         )
 
     bedrock_options: dict[str, Any] = {
         "model_id": settings.model_id,
         "max_tokens": MAX_OUTPUT_TOKENS,
+        "cache_config": cache_config,
         "boto_client_config": BotocoreConfig(
             retries={"total_max_attempts": MODEL_TOTAL_ATTEMPTS, "mode": "standard"},
             connect_timeout=10,

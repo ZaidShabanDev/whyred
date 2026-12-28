@@ -42,6 +42,8 @@ class Investigation:
     input_tokens: int
     output_tokens: int
     seconds: float
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 class ToolCallLimit(HookProvider):
@@ -123,6 +125,8 @@ def investigate(build: BuildRecord, settings: Settings, create_agent: Callable[.
         input_tokens=usage.get("inputTokens", 0),
         output_tokens=usage.get("outputTokens", 0),
         seconds=seconds,
+        cache_read_tokens=usage.get("cacheReadInputTokens", 0),
+        cache_write_tokens=usage.get("cacheWriteInputTokens", 0),
     )
 
 

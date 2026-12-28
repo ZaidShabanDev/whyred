@@ -7,6 +7,7 @@ from whyred.sources import (
     FolderSourceFiles,
     SourceFileError,
     clean_repo_path,
+    is_secret_file,
     read_source_file,
 )
 
@@ -57,11 +58,22 @@ def test_clean_repo_path_accepts_repository_paths(raw, clean):
         ("Functions/local.settings.json", "key or secret files"),
         ("Contoso.Web/secrets.json", "key or secret files"),
         ("Properties/PublishProfiles/Test.pubxml.user", "key or secret files"),
+        ("home/.ssh/id_rsa.", "ends in '.' or a space"),
+        ("home/.ssh/id_rsa .", "ends in '.' or a space"),
+        ("certs/signing.pfx ", "key or secret files"),
+        (".git./config", "ends in '.' or a space"),
+        ("src/.git /HEAD", "ends in '.' or a space"),
+        ("src/.../x.cs", "ends in '.' or a space"),
     ],
 )
 def test_clean_repo_path_rejects_unsafe_paths(raw, reason):
     with pytest.raises(SourceFileError, match=reason.replace(".", r"\.").replace("(", r"\(")):
         clean_repo_path(raw)
+
+
+@pytest.mark.parametrize("name", ["id_rsa.", "ID_RSA. .", ".env.", "signing.pfx ", "deploy/.npmrc..."])
+def test_secret_file_names_with_trailing_dots_or_spaces_are_still_secret(name):
+    assert is_secret_file(name)
 
 
 def test_read_source_file_returns_redacted_lines():
