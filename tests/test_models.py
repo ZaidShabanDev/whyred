@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from strands.models import BedrockModel
+from strands.models import BedrockModel, CacheConfig
 
 from whyred.config import DEFAULT_MODEL_IDS, load_settings
 from whyred.models import (
@@ -43,6 +43,13 @@ def test_bedrock_model_gets_the_configured_model_id():
     assert model.get_config()["model_id"] == DEFAULT_MODEL_IDS["bedrock"]
 
 
+def test_bedrock_model_caches_the_prompt():
+    cache_config = build_model(load_settings({"AWS_REGION": "eu-central-1"})).get_config()["cache_config"]
+
+    assert isinstance(cache_config, CacheConfig)
+    assert cache_config.strategy == "auto"
+
+
 def test_bedrock_calls_have_a_short_read_timeout_and_one_retry():
     config = build_model(load_settings({"AWS_REGION": "eu-central-1"})).client.meta.config
 
@@ -65,6 +72,7 @@ def test_anthropic_model_is_built_when_chosen():
     assert model.get_config()["model_id"] == DEFAULT_MODEL_IDS["anthropic"]
     assert model.client.timeout == MODEL_READ_TIMEOUT_SECONDS
     assert model.client.max_retries == MODEL_TOTAL_ATTEMPTS - 1
+    assert model.get_config()["cache_config"].strategy == "auto"
 
 
 def test_check_model_reports_reply_time_and_tokens():

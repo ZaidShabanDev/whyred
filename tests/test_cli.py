@@ -480,6 +480,18 @@ def test_explain_build_prints_the_comment_and_run_details(model_env, capsys):
     assert "Time       21.4 s of 180 s" in captured.err
 
 
+def test_explain_build_shows_cached_tokens(model_env, capsys):
+    investigation = sample_investigation(cache_read_tokens=30000, cache_write_tokens=5000)
+    model_env.setattr("whyred.cli.investigate", lambda build, settings: investigation)
+
+    explain_compile_error()
+
+    assert (
+        "Tokens     12000 in, 800 out, 30000 read from cache, 5000 written to cache (limit 300000 in total)"
+        in capsys.readouterr().err
+    )
+
+
 def test_explain_build_says_when_the_answer_is_the_fallback(model_env, capsys):
     investigation = sample_investigation(answered_by_ai=False, stop_reason="cancelled", tool_calls_refused=2)
     model_env.setattr("whyred.cli.investigate", lambda build, settings: investigation)

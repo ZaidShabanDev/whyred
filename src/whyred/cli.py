@@ -559,6 +559,12 @@ def _describe_investigation(investigation: Investigation, settings: Settings) ->
     # Strands reports "tool_use" when the answer tool ends the run.
     stopped = "answered" if investigation.answered_by_ai else investigation.stop_reason
     refused = f", {investigation.tool_calls_refused} refused" if investigation.tool_calls_refused else ""
+    cache = ""
+    if investigation.cache_read_tokens or investigation.cache_write_tokens:
+        cache = (
+            f", {investigation.cache_read_tokens} read from cache, "
+            f"{investigation.cache_write_tokens} written to cache"
+        )
     return "\n".join(
         [
             rule,
@@ -566,7 +572,7 @@ def _describe_investigation(investigation: Investigation, settings: Settings) ->
             f"Stopped    {stopped}",
             f"Tool calls {investigation.tool_calls} of {settings.max_tool_calls}{refused}",
             f"Log bytes  {investigation.log_bytes} of {settings.max_log_bytes}",
-            f"Tokens     {investigation.input_tokens} in, {investigation.output_tokens} out "
+            f"Tokens     {investigation.input_tokens} in, {investigation.output_tokens} out{cache} "
             f"(limit {settings.max_total_tokens} in total)",
             f"Time       {investigation.seconds:.1f} s of {settings.timeout_seconds} s",
             rule,

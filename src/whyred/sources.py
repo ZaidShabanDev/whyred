@@ -90,6 +90,9 @@ def clean_repo_path(raw_path: str) -> str:
     for part in parts:
         if part == "..":
             raise SourceFileError(f"{raw_path!r} goes outside the repository ('..' is not allowed)")
+        # Windows drops trailing dots and spaces, so "id_rsa." or ".git." would open id_rsa or .git.
+        if part != part.rstrip(". "):
+            raise SourceFileError(f"{raw_path!r} has a name that ends in '.' or a space, which is not allowed")
         if part.lower() == ".git":
             raise SourceFileError("whyred does not read the .git folder")
         if ":" in part:
@@ -101,7 +104,7 @@ def clean_repo_path(raw_path: str) -> str:
 
 
 def is_secret_file(path: str) -> bool:
-    name = path.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    name = path.replace("\\", "/").rsplit("/", 1)[-1].lower().rstrip(". ")
     return (
         name in SECRET_FILE_NAMES
         or name.startswith(".env.")
