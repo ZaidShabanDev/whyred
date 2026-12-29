@@ -1,3 +1,4 @@
+import asyncio
 import re
 import threading
 from pathlib import Path
@@ -5,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
-from strands.hooks import BeforeToolCallEvent, HookRegistry
+from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent, HookRegistry
 from strands.models import BedrockModel
 from strands.tools.structured_output import convert_pydantic_to_tool_spec
 from strands.tools.structured_output.structured_output_tool import StructuredOutputTool
@@ -13,8 +14,10 @@ from strands.types.exceptions import MaxTokensReachedException, StructuredOutput
 
 from whyred.agent import (
     EXTRA_TURNS,
+    MAX_REJECTION_CHARS,
     STRUCTURED_OUTPUT_ATTEMPTS,
     TOOL_LIMIT_MESSAGE,
+    AnswerRejections,
     ToolCallLimit,
     explanation_model_for,
     fallback_explanation,
@@ -88,9 +91,10 @@ def test_agent_gets_only_the_read_only_tools():
     }
     assert isinstance(fake.created["model"], BedrockModel)
     assert fake.created["callback_handler"] is None
-    [hook] = fake.created["hooks"]
-    assert isinstance(hook, ToolCallLimit)
-    assert hook.max_calls == 20
+    tool_limit, rejections = fake.created["hooks"]
+    assert isinstance(tool_limit, ToolCallLimit)
+    assert tool_limit.max_calls == 20
+    assert isinstance(rejections, AnswerRejections)
 
 
 def test_tool_results_use_the_data_markers_named_in_the_system_prompt():
@@ -337,6 +341,84 @@ def test_parallel_tool_calls_never_pass_the_limit():
         thread.join()
 
     assert (limit.calls, limit.refused) == (10, 20)
+
+
+# ---------- rejected answers ----------
+
+
+def answer_tool_result(answer: dict) -> dict:
+    """What Strands' own answer tool returns for this answer, so the tests read its real error text."""
+
+    async def collect():
+        tool_use = {"toolUseId": "t-1", "name": "Explanation", "input": answer}
+        store = SimpleNamespace(store_result=lambda tool_use_id, result: None)
+        tool = StructuredOutputTool(checked_model())
+        return [event async for event in tool.stream(tool_use, {}, structured_output_context=store)]
+
+    return asyncio.run(collect())[-1].tool_result
+
+
+def after_tool_call(result: dict, selected_tool=None) -> AfterToolCallEvent:
+    tool_use = {"toolUseId": result["toolUseId"], "name": "Explanation", "input": {}}
+    return AfterToolCallEvent(
+        agent=None, selected_tool=selected_tool, tool_use=tool_use, invocation_state={}, result=result
+    )
+
+
+def test_a_rejected_answer_is_kept_as_one_line():
+    rejections = AnswerRejections()
+    evidence = [{"log_id": 5, "start_line": 70, "end_line": 75, "shows": "x"}]
+    result = answer_tool_result(compile_answer(evidence=evidence))
+
+    rejections.record(after_tool_call(result, selected_tool=StructuredOutputTool(checked_model())))
+
+    [reason] = rejections.reasons
+    assert result["status"] == "error"
+    assert "which has lines 1-71" in reason
+    assert "\n" not in reason
+    assert not reason.startswith("Validation failed")
+
+
+def test_accepted_answers_and_other_tools_are_not_kept():
+    rejections = AnswerRejections()
+    answer_tool = StructuredOutputTool(checked_model())
+    log_tool_error = {"toolUseId": "t-2", "status": "error", "content": [{"text": "no such log"}]}
+
+    accepted = answer_tool_result(compile_answer())
+    rejections.record(after_tool_call(accepted, selected_tool=answer_tool))
+    rejections.record(after_tool_call(log_tool_error, selected_tool=None))
+
+    assert accepted["status"] == "success"
+    assert rejections.reasons == []
+
+
+def test_a_long_rejection_reason_is_clipped():
+    rejections = AnswerRejections()
+    result = {"toolUseId": "t-1", "status": "error", "content": [{"text": "x" * 2000}]}
+
+    rejections.record(after_tool_call(result, selected_tool=StructuredOutputTool(checked_model())))
+
+    [reason] = rejections.reasons
+    assert len(reason) == MAX_REJECTION_CHARS
+    assert reason.endswith("...")
+
+
+def test_investigation_reports_the_rejected_answers():
+    def rejected_twice(agent: FakeAgent):
+        registry = HookRegistry()
+        for hook in agent.created["hooks"]:
+            registry.add_hook(hook)
+        answer_tool = StructuredOutputTool(agent.called["structured_output_model"])
+        bad_answer = compile_answer(evidence=[{"log_id": 9, "start_line": 1, "end_line": 2, "shows": "x"}])
+        for _ in range(2):
+            registry.invoke_callbacks(after_tool_call(answer_tool_result(bad_answer), selected_tool=answer_tool))
+        return agent_result(stop_reason="limit_structured_output_attempts")
+
+    investigation, _ = run(rejected_twice)
+
+    assert not investigation.answered_by_ai
+    assert len(investigation.rejected_answers) == 2
+    assert "log IDs in this build are 1, 2, 3, 4, 5" in investigation.rejected_answers[0]
 
 
 # ---------- the answer schema, checked against this build ----------

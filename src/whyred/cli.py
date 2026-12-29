@@ -565,6 +565,11 @@ def _describe_investigation(investigation: Investigation, settings: Settings) ->
             f", {investigation.cache_read_tokens} read from cache, "
             f"{investigation.cache_write_tokens} written to cache"
         )
+    # The reasons quote paths the model wrote, so they are printed like any other untrusted text.
+    rejected = [
+        f"{f'Rejected {number}':<10} {_safe_to_print(reason)}"
+        for number, reason in enumerate(investigation.rejected_answers, start=1)
+    ]
     return "\n".join(
         [
             rule,
@@ -575,6 +580,7 @@ def _describe_investigation(investigation: Investigation, settings: Settings) ->
             f"Tokens     {investigation.input_tokens} in, {investigation.output_tokens} out{cache} "
             f"(limit {settings.max_total_tokens} in total)",
             f"Time       {investigation.seconds:.1f} s of {settings.timeout_seconds} s",
+            *rejected,
             rule,
         ]
     )

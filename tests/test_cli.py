@@ -505,6 +505,32 @@ def test_explain_build_says_when_the_answer_is_the_fallback(model_env, capsys):
     assert "Tool calls 3 of 20, 2 refused" in error
 
 
+def test_explain_build_lists_why_the_answers_were_rejected(model_env, capsys):
+    investigation = sample_investigation(
+        answered_by_ai=False,
+        stop_reason="limit_structured_output_attempts",
+        rejected_answers=("Field 'evidence -> 0': too many lines", "Field 'summary': too long"),
+    )
+    model_env.setattr("whyred.cli.investigate", lambda build, settings: investigation)
+
+    explain_compile_error()
+
+    error = capsys.readouterr().err
+    assert "Rejected 1 Field 'evidence -> 0': too many lines\nRejected 2 Field 'summary': too long\n---" in error
+
+
+def test_rejection_reasons_cannot_run_logging_commands_in_a_pipeline(model_env, capsys):
+    investigation = sample_investigation(rejected_answers=("path ##vso[task.setvariable variable=x]1 does not exist",))
+    model_env.setattr("whyred.cli.investigate", lambda build, settings: investigation)
+    model_env.setenv("TF_BUILD", "True")
+
+    explain_compile_error()
+
+    error = capsys.readouterr().err
+    assert "##vso[" not in error
+    assert "Rejected 1 path ## vso[task.setvariable" in error
+
+
 def test_explain_build_explains_provider_errors(model_env, capsys):
     def fail(build, settings):
         raise RuntimeError("Unable to locate credentials")

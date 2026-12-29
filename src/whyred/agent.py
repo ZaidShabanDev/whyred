@@ -6,7 +6,7 @@ from typing import Any, Self
 
 from pydantic import model_validator
 from strands import Agent
-from strands.hooks import BeforeToolCallEvent, HookProvider, HookRegistry
+from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent, HookProvider, HookRegistry
 from strands.types.exceptions import MaxTokensReachedException, StructuredOutputException
 
 from whyred.budget import LogBudget
@@ -25,6 +25,7 @@ from whyred.sources import SourceFileError, read_source_file
 EXTRA_TURNS = 3
 STRUCTURED_OUTPUT_ATTEMPTS = 3
 MAX_NAME_CHARS = 80
+MAX_REJECTION_CHARS = 400
 TOOL_LIMIT_MESSAGE = (
     "[whyred: the tool call limit is reached, so this call did not run. Do not call more tools; "
     "answer now with the Explanation tool, and lower your confidence if the evidence is incomplete.]"
@@ -44,6 +45,25 @@ class Investigation:
     seconds: float
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    rejected_answers: tuple[str, ...] = ()
+
+
+class AnswerRejections(HookProvider):
+    """Keeps the reason each time the Explanation tool rejects an answer, for the run report."""
+
+    def __init__(self) -> None:
+        self.reasons: list[str] = []
+
+    def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
+        registry.add_callback(AfterToolCallEvent, self.record)
+
+    def record(self, event: AfterToolCallEvent) -> None:
+        if getattr(event.selected_tool, "tool_type", None) != "structured_output":
+            return
+        if event.result.get("status") != "error":
+            return
+        text = " ".join(block["text"] for block in event.result.get("content", []) if "text" in block)
+        self.reasons.append(_one_line_reason(text))
 
 
 class ToolCallLimit(HookProvider):
@@ -75,11 +95,12 @@ def investigate(build: BuildRecord, settings: Settings, create_agent: Callable[.
     budget = LogBudget(settings.max_log_bytes)
     data_tag = new_data_tag()
     tool_limit = ToolCallLimit(settings.max_tool_calls)
+    rejections = AnswerRejections()
     agent = create_agent(
         model=build_model(settings),
         system_prompt=system_prompt(data_tag),
         tools=LogTools(build, budget, data_tag).tools + RepoTools(build, budget, data_tag).tools,
-        hooks=[tool_limit],
+        hooks=[tool_limit, rejections],
         callback_handler=None,
     )
 
@@ -127,6 +148,7 @@ def investigate(build: BuildRecord, settings: Settings, create_agent: Callable[.
         seconds=seconds,
         cache_read_tokens=usage.get("cacheReadInputTokens", 0),
         cache_write_tokens=usage.get("cacheWriteInputTokens", 0),
+        rejected_answers=tuple(rejections.reasons),
     )
 
 
@@ -228,3 +250,11 @@ def _why_stopped(stop_reason: str, settings: Settings) -> str:
 
 def _clip(text: str) -> str:
     return text if len(text) <= MAX_NAME_CHARS else text[: MAX_NAME_CHARS - 3] + "..."
+
+
+def _one_line_reason(text: str) -> str:
+    # Strands writes "Validation failed for X. Please fix the following errors:" and then one "- " line per error.
+    _, found, details = text.partition("Please fix the following errors:")
+    lines = (line.strip().removeprefix("- ").strip() for line in (details if found else text).splitlines())
+    reason = "; ".join(line for line in lines if line) or "no reason given"
+    return reason if len(reason) <= MAX_REJECTION_CHARS else reason[: MAX_REJECTION_CHARS - 3] + "..."
