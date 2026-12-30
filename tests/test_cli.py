@@ -476,7 +476,7 @@ def test_explain_build_prints_the_comment_and_run_details(model_env, capsys):
     assert "Stopped    answered" in captured.err
     assert "Tool calls 3 of 20" in captured.err
     assert "Log bytes  4321 of 200000" in captured.err
-    assert "Tokens     12000 in, 800 out (limit 300000 in total)" in captured.err
+    assert "Tokens     12000 in, 800 out (limit 1000000 in total)" in captured.err
     assert "Time       21.4 s of 180 s" in captured.err
 
 
@@ -487,7 +487,7 @@ def test_explain_build_shows_cached_tokens(model_env, capsys):
     explain_compile_error()
 
     assert (
-        "Tokens     12000 in, 800 out, 30000 read from cache, 5000 written to cache (limit 300000 in total)"
+        "Tokens     12000 in, 800 out, 30000 read from cache, 5000 written to cache (limit 1000000 in total)"
         in capsys.readouterr().err
     )
 

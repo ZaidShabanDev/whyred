@@ -26,8 +26,14 @@ EXTRA_TURNS = 3
 STRUCTURED_OUTPUT_ATTEMPTS = 3
 MAX_NAME_CHARS = 80
 MAX_REJECTION_CHARS = 400
+# The rest of the token cap is kept for the answer and Strands' structured output retries.
+TOOL_TOKEN_SHARE = 0.7
 TOOL_LIMIT_MESSAGE = (
     "[whyred: the tool call limit is reached, so this call did not run. Do not call more tools; "
+    "answer now with the Explanation tool, and lower your confidence if the evidence is incomplete.]"
+)
+TOKEN_LIMIT_MESSAGE = (
+    "[whyred: most of the token budget is used, so this call did not run. Do not call more tools; "
     "answer now with the Explanation tool, and lower your confidence if the evidence is incomplete.]"
 )
 
@@ -67,10 +73,12 @@ class AnswerRejections(HookProvider):
 
 
 class ToolCallLimit(HookProvider):
-    """Refuses log tool calls after max_calls, so the agent stops reading and answers. The answer tool always runs."""
+    """Refuses tool calls after max_calls, or once most of the token cap is used, so the agent stops reading
+    and answers. The answer tool always runs."""
 
-    def __init__(self, max_calls: int):
+    def __init__(self, max_calls: int, max_total_tokens: int | None = None):
         self.max_calls = max_calls
+        self.token_limit = None if max_total_tokens is None else int(max_total_tokens * TOOL_TOKEN_SHARE)
         self.calls = 0
         self.refused = 0
         # Strands may start several tool calls at once.
@@ -82,19 +90,24 @@ class ToolCallLimit(HookProvider):
     def check(self, event: BeforeToolCallEvent) -> None:
         if getattr(event.selected_tool, "tool_type", None) == "structured_output":
             return
+        tokens_used = _tokens_used(event)
         with self._lock:
             if self.calls >= self.max_calls:
-                self.refused += 1
-                event.cancel_tool = TOOL_LIMIT_MESSAGE
+                refusal = TOOL_LIMIT_MESSAGE
+            elif self.token_limit is not None and tokens_used >= self.token_limit:
+                refusal = TOKEN_LIMIT_MESSAGE
             else:
                 self.calls += 1
+                return
+            self.refused += 1
+            event.cancel_tool = refusal
 
 
 def investigate(build: BuildRecord, settings: Settings, create_agent: Callable[..., Any] = Agent) -> Investigation:
     """Let the agent find why the build failed. Always returns an explanation: the no-AI guess if a hard limit stops it."""
     budget = LogBudget(settings.max_log_bytes)
     data_tag = new_data_tag()
-    tool_limit = ToolCallLimit(settings.max_tool_calls)
+    tool_limit = ToolCallLimit(settings.max_tool_calls, settings.max_total_tokens)
     rejections = AnswerRejections()
     agent = create_agent(
         model=build_model(settings),
@@ -250,6 +263,12 @@ def _why_stopped(stop_reason: str, settings: Settings) -> str:
 
 def _clip(text: str) -> str:
     return text if len(text) <= MAX_NAME_CHARS else text[: MAX_NAME_CHARS - 3] + "..."
+
+
+def _tokens_used(event: BeforeToolCallEvent) -> int:
+    # The same total the total_tokens limit checks: the whole call so far, cached tokens included.
+    context = event.invocation_context
+    return 0 if context is None else context.usage.get("totalTokens", 0)
 
 
 def _one_line_reason(text: str) -> str:
