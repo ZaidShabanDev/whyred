@@ -5,6 +5,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 MAX_EVIDENCE_RANGES = 5
 MAX_CODE_RANGES = 3
 MAX_LINES_PER_RANGE = 15
+MAX_SUMMARY_CHARS = 200
+MAX_ROOT_CAUSE_CHARS = 800
+MAX_SHOWS_CHARS = 200
+MAX_PATH_CHARS = 300
+MAX_NOTE_CHARS = 600
 
 Category = Literal[
     "compile",
@@ -31,8 +36,9 @@ class EvidenceRange(BaseModel):
     )
     shows: str = Field(
         min_length=1,
-        max_length=200,
-        description="What these lines prove, in one short sentence, e.g. 'the compiler cannot find OrderExporter'.",
+        max_length=MAX_SHOWS_CHARS,
+        description="What these lines prove, in one short sentence of at most "
+        f"{MAX_SHOWS_CHARS} characters, e.g. 'the compiler cannot find OrderExporter'.",
     )
 
     @model_validator(mode="after")
@@ -48,7 +54,7 @@ class CodeRange(BaseModel):
 
     path: str = Field(
         min_length=1,
-        max_length=300,
+        max_length=MAX_PATH_CHARS,
         description="The file's path in the repository, as get_pr_diff or read_repo_file shows it, "
         "e.g. 'Contoso.Web/Controllers/OrderController.cs'.",
     )
@@ -58,8 +64,9 @@ class CodeRange(BaseModel):
     )
     shows: str = Field(
         min_length=1,
-        max_length=200,
-        description="What these lines show, in one short sentence, e.g. 'still creates the renamed OrderExporter'.",
+        max_length=MAX_SHOWS_CHARS,
+        description="What these lines show, in one short sentence of at most "
+        f"{MAX_SHOWS_CHARS} characters, e.g. 'still creates the renamed OrderExporter'.",
     )
 
     @model_validator(mode="after")
@@ -89,15 +96,16 @@ class Explanation(BaseModel):
 
     summary: str = Field(
         min_length=1,
-        max_length=200,
-        description="One sentence a developer understands at a glance: what broke and why.",
+        max_length=MAX_SUMMARY_CHARS,
+        description=f"One sentence of at most {MAX_SUMMARY_CHARS} characters a developer understands at a glance: "
+        "what broke and why.",
     )
     category: Category = Field(description="The kind of failure.")
     root_cause: str = Field(
         min_length=1,
-        max_length=800,
-        description="Up to 3 sentences: the line that says why it failed, not the 'exited with code 1' alarm, "
-        "and what led to it.",
+        max_length=MAX_ROOT_CAUSE_CHARS,
+        description=f"Up to 3 sentences, at most {MAX_ROOT_CAUSE_CHARS} characters: the line that says why it "
+        "failed, not the 'exited with code 1' alarm, and what led to it.",
     )
     evidence: list[EvidenceRange] = Field(
         max_length=MAX_EVIDENCE_RANGES,
@@ -112,9 +120,9 @@ class Explanation(BaseModel):
     )
     suggested_fix: str | None = Field(
         default=None,
-        max_length=600,
-        description="What to change, as concretely as the evidence allows (file, line, value). "
-        "Leave it out rather than guess.",
+        max_length=MAX_NOTE_CHARS,
+        description="What to change, as concretely as the evidence allows (file, line, value), "
+        f"in at most {MAX_NOTE_CHARS} characters. Leave it out rather than guess.",
     )
     confidence: Confidence = Field(
         description="high: the evidence clearly shows the cause. medium: very likely, with one gap. "
@@ -122,9 +130,9 @@ class Explanation(BaseModel):
     )
     not_sure: str | None = Field(
         default=None,
-        max_length=600,
-        description="What is not certain and where a person should look next. Required when confidence is low; "
-        "use it for the gap when confidence is medium.",
+        max_length=MAX_NOTE_CHARS,
+        description=f"What is not certain and where a person should look next, in at most {MAX_NOTE_CHARS} "
+        "characters. Required when confidence is low; use it for the gap when confidence is medium.",
     )
 
     @model_validator(mode="after")

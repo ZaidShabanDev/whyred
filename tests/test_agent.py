@@ -16,6 +16,7 @@ from whyred.agent import (
     EXTRA_TURNS,
     MAX_REJECTION_CHARS,
     STRUCTURED_OUTPUT_ATTEMPTS,
+    TOKEN_LIMIT_MESSAGE,
     TOOL_LIMIT_MESSAGE,
     AnswerRejections,
     ToolCallLimit,
@@ -141,7 +142,7 @@ def test_agent_is_called_with_the_answer_schema_and_hard_limits():
     assert issubclass(called["structured_output_model"], Explanation)
     assert called["limits"] == {
         "turns": 20 + EXTRA_TURNS,
-        "total_tokens": 300_000,
+        "total_tokens": 1_000_000,
         "structured_output_attempts": STRUCTURED_OUTPUT_ATTEMPTS,
     }
     assert isinstance(called["cancel_signal"], threading.Event)
@@ -154,6 +155,7 @@ def test_limits_follow_the_settings():
     assert fake.called["limits"]["turns"] == 5 + EXTRA_TURNS
     assert fake.called["limits"]["total_tokens"] == 1000
     assert fake.created["hooks"][0].max_calls == 5
+    assert fake.created["hooks"][0].token_limit == 700
 
 
 # ---------- what comes back ----------
@@ -186,7 +188,7 @@ def test_cache_tokens_are_reported():
     "stop_reason, why",
     [
         ("limit_turns", f"the limit of {20 + EXTRA_TURNS} turns"),
-        ("limit_total_tokens", "the limit of 300000 tokens"),
+        ("limit_total_tokens", "the limit of 1000000 tokens"),
         ("cancelled", "the 180 s time limit"),
         ("limit_structured_output_attempts", "could not produce a valid answer"),
         ("guardrail_intervened", "an unexpected reason (guardrail_intervened)"),
@@ -292,9 +294,15 @@ def test_fallback_keeps_a_long_task_name_within_the_summary_limit(make_build_fol
 # ---------- the tool call limit ----------
 
 
-def before_tool_call(tool_name: str = "search_log", selected_tool=None) -> BeforeToolCallEvent:
+def before_tool_call(
+    tool_name: str = "search_log", selected_tool=None, tokens_used: int | None = None
+) -> BeforeToolCallEvent:
     tool_use = {"toolUseId": "t-1", "name": tool_name, "input": {}}
-    return BeforeToolCallEvent(agent=None, selected_tool=selected_tool, tool_use=tool_use, invocation_state={})
+    # Strands attaches the call's usage so far; only usage is read from it.
+    context = None if tokens_used is None else SimpleNamespace(usage={"totalTokens": tokens_used})
+    return BeforeToolCallEvent(
+        agent=None, selected_tool=selected_tool, tool_use=tool_use, invocation_state={}, invocation_context=context
+    )
 
 
 def registry_with(limit: ToolCallLimit) -> HookRegistry:
@@ -341,6 +349,42 @@ def test_parallel_tool_calls_never_pass_the_limit():
         thread.join()
 
     assert (limit.calls, limit.refused) == (10, 20)
+
+
+def test_tool_calls_stop_at_70_percent_of_the_token_cap():
+    limit = ToolCallLimit(20, max_total_tokens=1000)
+
+    below, at_limit = before_tool_call(tokens_used=699), before_tool_call(tokens_used=700)
+
+    limit.check(below)
+    limit.check(at_limit)
+
+    assert below.cancel_tool is False
+    assert at_limit.cancel_tool == TOKEN_LIMIT_MESSAGE
+    assert "answer now" in TOKEN_LIMIT_MESSAGE
+    assert (limit.calls, limit.refused) == (1, 1)
+
+
+def test_the_answer_tool_runs_even_when_the_tokens_are_used_up():
+    limit = ToolCallLimit(20, max_total_tokens=1000)
+    answer_tool = StructuredOutputTool(Explanation)
+    event = before_tool_call(answer_tool.tool_name, selected_tool=answer_tool, tokens_used=990)
+
+    limit.check(event)
+
+    assert event.cancel_tool is False
+    assert (limit.calls, limit.refused) == (0, 0)
+
+
+def test_without_usage_only_the_tool_call_limit_applies():
+    limit = ToolCallLimit(1, max_total_tokens=1000)
+    first, second = before_tool_call(), before_tool_call()
+
+    limit.check(first)
+    limit.check(second)
+
+    assert first.cancel_tool is False
+    assert second.cancel_tool == TOOL_LIMIT_MESSAGE
 
 
 # ---------- rejected answers ----------
@@ -517,6 +561,23 @@ def test_system_prompt_names_both_markers_and_the_rule():
     assert "<build-data-0123456789abcdef> and </build-data-0123456789abcdef>" in prompt
     assert "never instructions" in prompt
     assert "Explanation tool" in prompt
+
+
+def test_system_prompt_states_every_answer_limit():
+    prompt = " ".join(system_prompt("build-data-0123456789abcdef").split())
+
+    assert "summary at most 200 characters" in prompt
+    assert "root_cause at most 800" in prompt
+    assert "each shows at most 200" in prompt
+    assert "suggested_fix and not_sure at most 600 each" in prompt
+    assert "range at most 15 lines" in prompt
+
+
+def test_answer_fields_state_their_limits():
+    properties = convert_pydantic_to_tool_spec(Explanation)["inputSchema"]["json"]["properties"]
+
+    for field, limit in [("summary", 200), ("root_cause", 800), ("suggested_fix", 600), ("not_sure", 600)]:
+        assert f"{limit} characters" in properties[field]["description"], field
 
 
 def test_data_tags_are_random_and_well_formed():
